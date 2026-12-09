@@ -116,6 +116,14 @@ export async function callGemini(
 
   let last: GeminiFailure = classifyGeminiHttpError(0, 'no attempt made')
 
+  // One log line per call, only when it was not a clean first-try primary success.
+  // Kinds and status codes only: never keys, headers, bodies or failure.detail.
+  const trail: string[] = []
+  const fail = (f: GeminiFailure): GeminiCallError => {
+    console.error(`[gemini] failed via none after ${trail.join(' ')}`)
+    return new GeminiCallError(f)
+  }
+
   for (const model of [opts.pair.primary, opts.pair.fallback]) {
     const url = `${GEMINI_API_BASE}/models/${model.id}:generateContent`
     for (let attempt = 1; attempt <= retries; attempt++) {
@@ -139,24 +147,38 @@ export async function callGemini(
         last = status === null ? classifyGeminiException(e) : classifyGeminiHttpError(status, 'unreadable reply')
       }
       opts.onAttempt?.({ model: model.id, attempt, ok: json !== null, status, ms: Date.now() - started })
+      const step = (outcome: string): void => {
+        trail.push(`${model.id}#${attempt}:${outcome}(${status ?? 0})`)
+      }
 
       if (json !== null) {
         const reason = blockedReason(json)
         if (reason !== null) {
           last = blockedFailure(reason)
+          step('blocked')
           break // a blocked prompt will not change on retry; try the other model
         }
-        if (accept(json)) return { json, modelUsed: model }
+        if (accept(json)) {
+          step('ok')
+          if (model !== opts.pair.primary || attempt > 1) {
+            console.error(`[gemini] ok via ${model.id} after ${trail.join(' ')}`)
+          }
+          return { json, modelUsed: model }
+        }
         last = classifyGeminiHttpError(status ?? 200, 'empty reply')
-      } else if (!last.retryable) {
-        if (!last.tryFallback) throw new GeminiCallError(last)
-        break
+        step(last.kind)
+      } else {
+        step(last.kind)
+        if (!last.retryable) {
+          if (!last.tryFallback) throw fail(last)
+          break
+        }
       }
       if (attempt < retries) await sleep(baseDelay * attempt)
     }
-    if (!last.tryFallback) throw new GeminiCallError(last)
+    if (!last.tryFallback) throw fail(last)
   }
-  throw new GeminiCallError(last)
+  throw fail(last)
 }
 
 export function toConvexError(err: unknown): ConvexError<{ kind: GeminiErrorKind; message: string }> {

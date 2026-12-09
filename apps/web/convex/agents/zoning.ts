@@ -634,6 +634,8 @@ export const chat = action({
           });
           if (retryError instanceof GeminiCallError) {
             console.error("[ZoningAgent] Gemini call failed:", retryError.failure.detail);
+          } else {
+            console.error("[ZoningAgent] Unexpected error during Gemini call:", retryError);
           }
           throw toConvexError(retryError);
         }

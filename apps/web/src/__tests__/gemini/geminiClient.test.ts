@@ -18,8 +18,12 @@ function fakeFetch(responses: Response[]): { fetch: typeof fetch; calls: FakeCal
   return { fetch: fetchFn, calls }
 }
 
-beforeEach(() => { vi.stubEnv('GEMINI_API_KEY', 'test-key') })
-afterEach(() => { vi.unstubAllEnvs() })
+let errorSpy: ReturnType<typeof vi.spyOn>
+beforeEach(() => {
+  vi.stubEnv('GEMINI_API_KEY', 'test-key')
+  errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => { vi.unstubAllEnvs(); errorSpy.mockRestore() })
 
 const ok = (text: string): Response =>
   new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }), { status: 200 })
@@ -92,4 +96,25 @@ it('toConvexError carries only the plain message', () => {
   const e = toConvexError(new GeminiCallError(classifyGeminiHttpError(402, 'x')))
   expect(e.data).toEqual({ kind: 'out_of_credit', message: GEMINI_USER_MESSAGES.out_of_credit })
   expect(toConvexError(new Error('stack trace stuff')).data.kind).toBe('unknown')
+})
+
+it('logs nothing on a clean first-try primary success', async () => {
+  await callGemini({ pair, body, fetchImpl: fakeFetch([ok('hello')]).fetch, sleep })
+  expect(errorSpy).not.toHaveBeenCalled()
+})
+it('logs one line when it fell back, with no key in it', async () => {
+  await callGemini({ pair, body, fetchImpl: fakeFetch([err(404, 'not found'), ok('fb')]).fetch, sleep })
+  expect(errorSpy).toHaveBeenCalledTimes(1)
+  const line = String(errorSpy.mock.calls[0][0])
+  expect(line).toContain('gemini-3-flash-preview')
+  expect(line).toContain('model_not_found')
+  expect(line).not.toContain('test-key')
+})
+it('logs one failed line when out of credit, with no key in it', async () => {
+  await expect(callGemini({ pair, body, fetchImpl: fakeFetch([err(402, 'depleted')]).fetch, sleep })).rejects.toBeDefined()
+  expect(errorSpy).toHaveBeenCalledTimes(1)
+  const line = String(errorSpy.mock.calls[0][0])
+  expect(line).toContain('failed')
+  expect(line).toContain('out_of_credit')
+  expect(line).not.toContain('test-key')
 })
