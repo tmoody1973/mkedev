@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { X, Undo2, Redo2, AlertCircle, Images, Camera, Search, Sparkles, HelpCircle } from 'lucide-react';
 import { useVisualizerStore } from '@/stores';
+import { MODELS } from '@/../convex/lib/models';
 import { VisualizerCanvas } from './VisualizerCanvas';
 import { MaskToolbar } from './MaskToolbar';
 import { ZoningSidebar } from './ZoningSidebar';
@@ -294,8 +295,8 @@ export function SiteVisualizer() {
                 <div className={`animate-spin w-16 h-16 mx-auto border-4 ${analyzeMode ? 'border-sky-500' : 'border-purple-500'} border-t-transparent rounded-full`} />
                 <p className="text-lg font-medium text-stone-600 dark:text-stone-400">
                   {analyzeMode
-                    ? 'Analyzing site with Gemini 3 Flash...'
-                    : 'Generating visualization with Gemini 3 Pro Image...'
+                    ? `Analyzing site with ${MODELS.reasoning.primary.label}...`
+                    : `Generating visualization with ${MODELS.image.primary.label}...`
                   }
                 </p>
                 <p className="text-sm text-stone-500 dark:text-stone-500">

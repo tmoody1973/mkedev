@@ -1,15 +1,22 @@
 import { v } from "convex/values";
-import { action, mutation } from "../_generated/server";
-import { Id } from "../_generated/dataModel";
+import { action } from "../_generated/server";
+import { MODELS } from "../lib/models";
+import {
+  callGemini,
+  toConvexError,
+  GeminiCallError,
+  type GeminiPart,
+  type GeminiResponseJson,
+} from "../lib/geminiClient";
 
 // =============================================================================
-// Site Visualization Generation - Gemini 3 Pro Image
+// Site Visualization Generation - Nano Banana 3
 // =============================================================================
 
-// Gemini image models - primary and fallback
-const GEMINI_IMAGE_MODEL_PRIMARY = "gemini-3-pro-image-preview";
-const GEMINI_IMAGE_MODEL_FALLBACK = "gemini-2.5-flash-image-preview"; // Nano Banana fallback
+// Retry settings for the shared Gemini caller
 const RETRIES_PER_MODEL = 3;
+const BASE_DELAY_MS = 3000;
+
 
 // Zoning context type
 const zoningContextValidator = v.optional(
@@ -230,7 +237,7 @@ function buildEnhancedPrompt(
 }
 
 /**
- * Generate a site visualization using Gemini 3 Pro Image.
+ * Generate a site visualization on Nano Banana 3.
  * Supports both full image generation and masked inpainting.
  */
 export const generate = action({
@@ -249,19 +256,6 @@ export const generate = action({
     maskDescription: v.optional(v.string()), // Client-side description of mask location
   },
   handler: async (_ctx, args) => {
-    console.log("[visualization/generate] Starting generation...");
-    console.log("[visualization/generate] Prompt:", args.prompt);
-    console.log("[visualization/generate] Has mask:", !!args.maskImageBase64);
-    console.log("[visualization/generate] Source type:", args.sourceType);
-    console.log("[visualization/generate] Mask description:", args.maskDescription);
-
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      console.error("[visualization/generate] GEMINI_API_KEY not configured!");
-      throw new Error("GEMINI_API_KEY not configured - please add it to your Convex environment variables");
-    }
-
-    console.log("[visualization/generate] API key found (length:", apiKey.length, ")");
     const startTime = Date.now();
 
     // Determine view type based on source
@@ -277,7 +271,6 @@ export const generate = action({
       viewType
     );
 
-    console.log("[visualization/generate] Enhanced prompt:", enhancedPrompt);
 
     // Prepare image parts for multimodal request
     const imageParts: Array<{ inlineData: { mimeType: string; data: string } }> = [];
@@ -302,7 +295,7 @@ export const generate = action({
       });
     }
 
-    // Build request body for Gemini 3 Pro Image
+    // Build request body for the image model
     const requestBody = {
       contents: [
         {
@@ -319,252 +312,51 @@ export const generate = action({
       generationConfig: {
         temperature: 0.7,
         topP: 0.9,
-        maxOutputTokens: 8192,
+        // No maxOutputTokens: Nano Banana 3 answers 400 "max_output_tokens is not supported for this model"
         // Enable image generation mode
         responseModalities: ["TEXT", "IMAGE"],
       },
     };
 
-    // Retry logic with model fallback - try primary model first, then fallback
-    const BASE_DELAY_MS = 3000;
-    const models = [GEMINI_IMAGE_MODEL_PRIMARY, GEMINI_IMAGE_MODEL_FALLBACK];
-    let lastError: Error | null = null;
-
-    for (const currentModel of models) {
-      const isPrimary = currentModel === GEMINI_IMAGE_MODEL_PRIMARY;
-      console.log(`[visualization/generate] Trying model: ${currentModel} (${isPrimary ? 'primary' : 'fallback'})`);
-
-      for (let attempt = 0; attempt < RETRIES_PER_MODEL; attempt++) {
-        if (attempt > 0) {
-          const delay = BASE_DELAY_MS * Math.pow(2, attempt - 1) + Math.random() * 1000;
-          console.log(`[visualization/generate] Retry ${attempt + 1}/${RETRIES_PER_MODEL} for ${currentModel} after ${Math.round(delay)}ms`);
-          await new Promise(resolve => setTimeout(resolve, delay));
-        }
-
-        try {
-          // Call Gemini Image API
-          console.log("[visualization/generate] Calling API:", `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:generateContent`);
-          console.log("[visualization/generate] Image count:", imageParts.length);
-          const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:generateContent?key=${apiKey}`,
-            {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify(requestBody),
-            }
-          );
-
-          if (!response.ok) {
-            const errorText = await response.text();
-            console.error("[visualization/generate] API error:", response.status, errorText);
-
-            // Handle rate limiting and overload - retry
-            if (response.status === 429 || response.status === 503) {
-              lastError = new Error(response.status === 429
-                ? `${currentModel}: Rate limited - API is busy`
-                : `${currentModel}: Model overloaded - API is at capacity`);
-              continue; // Retry same model
-            }
-
-            // Model not found or unavailable - try fallback
-            if (response.status === 404 || response.status === 400) {
-              console.log(`[visualization/generate] Model ${currentModel} unavailable, trying next model...`);
-              lastError = new Error(`${currentModel}: Model unavailable`);
-              break; // Move to next model
-            }
-
-            throw new Error(`Gemini API error: ${response.status}`);
-          }
-
-          const data = await response.json();
-          console.log("[visualization/generate] Response received, structure:", JSON.stringify({
-            model: currentModel,
-            hasCandidate: !!data.candidates?.[0],
-            hasContent: !!data.candidates?.[0]?.content,
-            partsCount: data.candidates?.[0]?.content?.parts?.length,
-            partTypes: data.candidates?.[0]?.content?.parts?.map((p: { inlineData?: unknown; text?: unknown }) =>
-              p.inlineData ? 'image' : p.text ? 'text' : 'unknown'
-            ),
-            promptFeedback: data.promptFeedback,
-          }));
-
-          // Extract generated image from response
-          let generatedImageBase64: string | null = null;
-          let responseText = "";
-
-          if (data.candidates && data.candidates.length > 0) {
-            const candidate = data.candidates[0];
-            if (candidate.content && candidate.content.parts) {
-              for (const part of candidate.content.parts) {
-                if (part.inlineData) {
-                  // This is an image part
-                  generatedImageBase64 = `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
-                } else if (part.text) {
-                  responseText = part.text;
-                }
-              }
-            }
-          }
-
-          const generationTimeMs = Date.now() - startTime;
-          console.log(`[visualization/generate] Generation completed in ${generationTimeMs}ms using ${currentModel}`);
-
-          // If no image was generated, the model might have returned text describing why
-          if (!generatedImageBase64) {
-            console.error("[visualization/generate] No image generated. Full response data:", JSON.stringify(data, null, 2));
-            console.error("[visualization/generate] Response text:", responseText);
-
-            // Check for specific error conditions
-            if (data.promptFeedback?.blockReason) {
-              lastError = new Error(`Content blocked: ${data.promptFeedback.blockReason}. Try a different prompt.`);
-              continue; // Retry same model
-            }
-            if (data.candidates?.[0]?.finishReason === "SAFETY") {
-              throw new Error("Generation blocked by safety filters. Try rephrasing your request.");
-            }
-            if (data.candidates?.[0]?.finishReason === "RECITATION") {
-              throw new Error("Generation blocked due to content policy. Try a different prompt.");
-            }
-
-            // Model returned text instead of image - retry
-            lastError = new Error(`${currentModel}: ${responseText || "Model returned text instead of image"}`);
-            continue;
-          }
-
-          // Success - return the result
-          return {
-            success: true,
-            generatedImageBase64,
-            enhancedPrompt,
-            responseText,
-            generationTimeMs,
-            modelUsed: currentModel,
-          };
-        } catch (error) {
-          console.error(`[visualization/generate] ${currentModel} attempt ${attempt + 1} error:`, error);
-          lastError = error instanceof Error ? error : new Error(String(error));
-          // Continue to next retry
-        }
+    // Retry, fallback model and plain-English errors live in the shared caller.
+    // A reply only counts if the first candidate holds an image part.
+    let reply: Awaited<ReturnType<typeof callGemini>>;
+    try {
+      reply = await callGemini({
+        pair: MODELS.image,
+        body: requestBody,
+        retriesPerModel: RETRIES_PER_MODEL,
+        baseDelayMs: BASE_DELAY_MS,
+        accept: (json: GeminiResponseJson) =>
+          (json.candidates?.[0]?.content?.parts ?? []).some((p: GeminiPart) => !!p.inlineData),
+      });
+    } catch (error) {
+      if (error instanceof GeminiCallError) {
+        console.error(error.failure.detail);
+      } else {
+        console.error(error);
       }
-
-      // All retries for this model exhausted, try next model
-      console.log(`[visualization/generate] Exhausted ${RETRIES_PER_MODEL} retries for ${currentModel}, ${isPrimary ? 'trying fallback model...' : 'no more models to try'}`);
+      throw toConvexError(error);
     }
 
-    // All models and retries exhausted
-    console.error("[visualization/generate] All models and retries exhausted. Last error:", lastError);
-    throw new Error(
-      lastError?.message ||
-      "Failed to generate image after multiple attempts with both Gemini 3 Pro Image and Gemini 2.5 Flash Image. Please try again later."
-    );
-  },
-});
-
-/**
- * Save a visualization to the user's gallery.
- */
-export const save = mutation({
-  args: {
-    sourceImageBase64: v.string(),
-    generatedImageBase64: v.string(),
-    maskImageBase64: v.optional(v.string()),
-    prompt: v.string(),
-    enhancedPrompt: v.optional(v.string()),
-    sourceType: v.union(
-      v.literal("map_screenshot"),
-      v.literal("street_view"),
-      v.literal("upload")
-    ),
-    address: v.optional(v.string()),
-    coordinates: v.optional(v.array(v.number())),
-    zoningContext: zoningContextValidator,
-    generationTimeMs: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) {
-      throw new Error("Must be logged in to save visualizations");
+    // Extract the generated image and any text from the first candidate
+    let generatedImageBase64: string | null = null;
+    let responseText = "";
+    for (const part of reply.json.candidates?.[0]?.content?.parts ?? []) {
+      if (part.inlineData) {
+        generatedImageBase64 = `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
+      } else if (part.text) {
+        responseText = part.text;
+      }
     }
 
-    const userId = identity.subject;
-    const now = Date.now();
-
-    // Convert base64 images to Convex storage
-    // For now, we'll skip actual storage upload and store placeholder IDs
-    // In production, you'd upload to Convex storage
-
-    // Create visualization record
-    const visualizationId = await ctx.db.insert("visualizations", {
-      userId,
-      sourceImageId: "placeholder" as Id<"_storage">, // TODO: Upload to storage
-      sourceType: args.sourceType,
-      prompt: args.prompt,
-      enhancedPrompt: args.enhancedPrompt,
-      address: args.address,
-      coordinates: args.coordinates,
-      zoningContext: args.zoningContext,
-      status: "completed",
-      generationTimeMs: args.generationTimeMs,
-      isSaved: true,
-      isDeleted: false,
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    return visualizationId;
-  },
-});
-
-/**
- * Get user's saved visualizations (gallery).
- */
-export const getGallery = action({
-  args: {
-    limit: v.optional(v.number()),
-    cursor: v.optional(v.string()),
-  },
-  handler: async (ctx, _args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) {
-      throw new Error("Must be logged in to view gallery");
-    }
-
-    // This would query from visualizations table
-    // For now, return empty array as placeholder
     return {
-      visualizations: [],
-      cursor: null,
+      success: true,
+      generatedImageBase64,
+      enhancedPrompt,
+      responseText,
+      generationTimeMs: Date.now() - startTime,
+      modelUsed: reply.modelUsed.id,
     };
-  },
-});
-
-/**
- * Delete a visualization from gallery (soft delete).
- */
-export const deleteVisualization = mutation({
-  args: {
-    visualizationId: v.id("visualizations"),
-  },
-  handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) {
-      throw new Error("Must be logged in to delete visualizations");
-    }
-
-    const visualization = await ctx.db.get(args.visualizationId);
-    if (!visualization) {
-      throw new Error("Visualization not found");
-    }
-
-    if (visualization.userId !== identity.subject) {
-      throw new Error("Not authorized to delete this visualization");
-    }
-
-    await ctx.db.patch(args.visualizationId, {
-      isDeleted: true,
-      updatedAt: Date.now(),
-    });
   },
 });
