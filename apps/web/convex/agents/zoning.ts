@@ -8,7 +8,7 @@
  * Instrumented with Opik for LLM observability and tracing.
  */
 
-import { v } from "convex/values";
+import { v, ConvexError } from "convex/values";
 import { action } from "../_generated/server";
 import { api } from "../_generated/api";
 import {
@@ -34,13 +34,19 @@ import {
 } from "./tools";
 import { createTraceManager } from "../lib/opik";
 import { generateCacheKey } from "../cache";
+import { MODELS } from "../lib/models";
+import {
+  callGemini,
+  toConvexError,
+  GeminiCallError,
+  type GeminiResponseJson,
+  type GeminiAttemptInfo,
+} from "../lib/geminiClient";
 
 // =============================================================================
 // Configuration
 // =============================================================================
 
-const PRIMARY_MODEL = "gemini-3-flash-preview";
-const FALLBACK_MODEL = "gemini-3-pro-preview";
 const MAX_TOOL_CALLS = 15;
 const MAX_RETRIES = 2;
 
@@ -410,14 +416,6 @@ For general city resources, mention:
 // Helper Functions
 // =============================================================================
 
-function getGeminiApiKey(): string {
-  const apiKey = process.env.GEMINI_API_KEY ?? process.env.GOOGLE_GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY environment variable is not set");
-  }
-  return apiKey;
-}
-
 interface GeminiMessage {
   role: "user" | "model";
   parts: Array<
@@ -436,97 +434,6 @@ interface RAGResult {
     citations?: Array<{ sourceId: string; sourceName: string; excerpt: string }>;
   };
   error?: { message?: string };
-}
-
-// Gemini API response type
-interface GeminiResponse {
-  candidates?: Array<{
-    content?: { parts?: Array<{ text?: string; functionCall?: { name: string; args: Record<string, unknown> } }> };
-    finishReason?: string;
-    safetyRatings?: Array<{ category: string; probability: string }>;
-  }>;
-  promptFeedback?: {
-    blockReason?: string;
-    safetyRatings?: Array<{ category: string; probability: string }>;
-  };
-  usageMetadata?: {
-    promptTokenCount: number;
-    candidatesTokenCount: number;
-    totalTokenCount: number;
-  };
-}
-
-/**
- * Make a Gemini API call with retry and model fallback logic.
- */
-async function callGeminiWithRetry(
-  apiKey: string,
-  requestBody: Record<string, unknown>,
-  primaryModel: string,
-  fallbackModel: string,
-  maxRetries: number
-): Promise<{ response: GeminiResponse; modelUsed: string }> {
-  const models = [primaryModel, fallbackModel];
-
-  for (const model of models) {
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
-      try {
-        const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(requestBody),
-          }
-        );
-
-        if (!response.ok) {
-          const errorText = await response.text();
-          console.error(`Gemini API error (${model}, attempt ${attempt}):`, response.status, errorText);
-
-          // If rate limited or server error, retry
-          if (response.status >= 500 || response.status === 429) {
-            if (attempt < maxRetries) {
-              await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
-              continue;
-            }
-          }
-
-          // For other errors, try fallback model
-          break;
-        }
-
-        const result = await response.json();
-
-        // Check if we got a valid response with content
-        if (result.candidates?.[0]?.content?.parts?.length > 0) {
-          return { response: result, modelUsed: model };
-        }
-
-        // Check for blocking
-        const blockReason = result.promptFeedback?.blockReason || result.candidates?.[0]?.finishReason;
-        if (blockReason === "SAFETY" || blockReason === "BLOCKED") {
-          console.error(`Response blocked (${model}):`, blockReason);
-          break; // Try fallback model
-        }
-
-        // Empty response - retry
-        console.warn(`Empty response from ${model}, attempt ${attempt}`);
-        if (attempt < maxRetries) {
-          await new Promise(resolve => setTimeout(resolve, 500));
-          continue;
-        }
-      } catch (error) {
-        console.error(`Network error (${model}, attempt ${attempt}):`, error);
-        if (attempt < maxRetries) {
-          await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
-          continue;
-        }
-      }
-    }
-  }
-
-  throw new Error("Failed to get valid response from Gemini after all retries and fallback attempts");
 }
 
 // =============================================================================
@@ -570,7 +477,6 @@ export const chat = action({
     toolResults: ToolResult[];
     sessionId: string;
   }> => {
-    const apiKey = getGeminiApiKey();
     const toolsUsed: string[] = [];
     const toolResults: ToolResult[] = [];
 
@@ -592,7 +498,7 @@ export const chat = action({
       },
       tags: ["zoning-agent", "gemini", "milwaukee"],
       metadata: {
-        model: PRIMARY_MODEL,
+        model: MODELS.reasoning.primary.id,
         maxToolCalls: MAX_TOOL_CALLS,
         thinkingLevel: args.thinkingLevel || "LOW",
       },
@@ -618,9 +524,7 @@ export const chat = action({
     });
 
     // Resolve thinking level for Gemini thinkingConfig
-    const thinkingLevel = args.thinkingLevel || "LOW";
-    const validThinkingLevels = ["NONE", "MINIMAL", "LOW", "MEDIUM", "HIGH"];
-    const resolvedThinkingLevel = validThinkingLevels.includes(thinkingLevel) ? thinkingLevel : "LOW";
+    const thinkingLevel = args.thinkingLevel ?? "LOW";
 
     // Agent loop with tool calling
     let iteration = 0;
@@ -633,14 +537,14 @@ export const chat = action({
         const llmSpanId = tracer.startSpan({
           name: `llm-call-${iteration}`,
           input: {
-            model: PRIMARY_MODEL,
+            model: MODELS.reasoning.primary.id,
             messageCount: contents.length,
             iteration,
           },
           metadata: {
             temperature: 0.3,
             maxOutputTokens: 2048,
-            thinkingLevel: resolvedThinkingLevel,
+            thinkingLevel,
           },
         });
 
@@ -690,9 +594,6 @@ export const chat = action({
           generationConfig: {
             temperature: 0.3,
             maxOutputTokens: 2048,
-            thinkingConfig: {
-              thinkingLevel: resolvedThinkingLevel,
-            },
           },
         };
 
@@ -701,31 +602,40 @@ export const chat = action({
           userMessage: userMessage.substring(0, 50),
           isPermitQuery,
           mode: toolConfig?.functionCallingConfig?.mode,
-          thinkingLevel: resolvedThinkingLevel,
+          thinkingLevel,
         });
 
         if (toolConfig) {
           requestBody.toolConfig = toolConfig;
         }
 
-        let result: GeminiResponse;
+        let result: GeminiResponseJson;
         let modelUsed: string;
+        const attempts: GeminiAttemptInfo[] = [];
 
         try {
-          const geminiResult = await callGeminiWithRetry(
-            apiKey,
-            requestBody,
-            PRIMARY_MODEL,
-            FALLBACK_MODEL,
-            MAX_RETRIES
-          );
-          result = geminiResult.response;
-          modelUsed = geminiResult.modelUsed;
+          const geminiResult = await callGemini({
+            pair: MODELS.reasoning,
+            body: requestBody,
+            thinking: thinkingLevel,
+            retriesPerModel: MAX_RETRIES,
+            onAttempt: (info) => {
+              attempts.push(info);
+            },
+          });
+          result = geminiResult.json;
+          modelUsed = geminiResult.modelUsed.id;
         } catch (retryError) {
           tracer.endSpan(llmSpanId, {
-            output: { error: retryError instanceof Error ? retryError.message : "Unknown error" },
+            output: {
+              error: retryError instanceof Error ? retryError.message : "Unknown error",
+              attempts,
+            },
           });
-          throw retryError;
+          if (retryError instanceof GeminiCallError) {
+            console.error("[ZoningAgent] Gemini call failed:", retryError.failure.detail);
+          }
+          throw toConvexError(retryError);
         }
 
         const candidate = result.candidates![0];
@@ -737,6 +647,7 @@ export const chat = action({
             hasFunctionCalls: candidate.content!.parts!.some((p) => p.functionCall),
             partsCount: candidate.content!.parts!.length,
             modelUsed,
+            attempts,
           },
           usage: usageMetadata
             ? {
@@ -1328,10 +1239,16 @@ export const chat = action({
           };
         }
 
-        throw new Error("No text response from Gemini");
+        throw new ConvexError({
+          kind: "unknown",
+          message: "The AI didn't produce an answer. Try asking again.",
+        });
       }
 
-      throw new Error("Max tool calls exceeded");
+      throw new ConvexError({
+        kind: "unknown",
+        message: "That question needed too many lookups. Try a narrower question.",
+      });
     } catch (error) {
       // Mark session as errored
       await ctx.runMutation(api.agents.status.errorSession, {
