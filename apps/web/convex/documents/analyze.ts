@@ -13,10 +13,18 @@
  * files can only export actions/internalActions in Convex.
  */
 
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { action } from "../_generated/server";
 import { api } from "../_generated/api";
 import { internal } from "../_generated/api";
+import { MODELS } from "../lib/models";
+import { GEMINI_USER_MESSAGES } from "../lib/geminiErrors";
+import {
+  callGemini,
+  GeminiCallError,
+  toConvexError,
+  type GeminiResponseJson,
+} from "../lib/geminiClient";
 
 // Explicit return type to break circular type inference (TS7022/TS7023)
 interface AnalyzeComplianceResult {
@@ -31,11 +39,8 @@ interface AnalyzeComplianceResult {
 // Configuration
 // =============================================================================
 
-const PRIMARY_MODEL = "gemini-3-flash-preview";
-const FALLBACK_MODEL = "gemini-3-pro-preview";
 const RETRIES_PER_MODEL = 3;
 const BASE_DELAY_MS = 2000;
-const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
 
 // =============================================================================
 // Types
@@ -112,12 +117,25 @@ interface RAGResult {
 // Helpers
 // =============================================================================
 
-function getGeminiApiKey(): string {
-  const apiKey = process.env.GEMINI_API_KEY ?? process.env.GOOGLE_GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY environment variable is not set");
+/** Join the text parts of the first candidate. */
+function extractText(json: GeminiResponseJson): string {
+  return (
+    json.candidates?.[0]?.content?.parts
+      ?.filter((p) => p.text)
+      .map((p) => p.text)
+      .join("") ?? ""
+  );
+}
+
+/** True when the text parses to a JSON object (not empty, not null). */
+function isJsonObjectText(text: string): boolean {
+  if (!text) return false;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null;
+  } catch {
+    return false;
   }
-  return apiKey;
 }
 
 // =============================================================================
@@ -617,205 +635,33 @@ export const analyzeCompliance = action({
           responseMimeType: "application/json",
           temperature: 0.3,
           maxOutputTokens: 8192,
-          thinkingConfig: {
-            thinkingLevel: "HIGH",
-          },
         },
       };
 
       // -------------------------------------------------------------------
-      // Step 10: Call Gemini with retry and model fallback
+      // Step 10: Call Gemini through the shared caller (retry, fallback, plain errors)
       // -------------------------------------------------------------------
-      const apiKey = getGeminiApiKey();
-      const models = [PRIMARY_MODEL, FALLBACK_MODEL];
-      let lastError: Error | null = null;
-      let analysisResult: Record<string, unknown> | null = null;
-      let modelUsed = "";
-
-      for (const currentModel of models) {
-        const isPrimary = currentModel === PRIMARY_MODEL;
-        console.log(
-          `[analyze] Trying model: ${currentModel} (${isPrimary ? "primary" : "fallback"})`
-        );
-
-        for (let attempt = 0; attempt < RETRIES_PER_MODEL; attempt++) {
-          if (attempt > 0) {
-            const delay =
-              BASE_DELAY_MS * Math.pow(2, attempt - 1) + Math.random() * 1000;
-            console.log(
-              `[analyze] Retry ${attempt + 1}/${RETRIES_PER_MODEL} for ${currentModel} after ${Math.round(delay)}ms`
-            );
-            await new Promise((resolve) => setTimeout(resolve, delay));
-          }
-
-          try {
-            const response = await fetch(
-              `${GEMINI_API_BASE}/models/${currentModel}:generateContent?key=${apiKey}`,
-              {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(requestBody),
-              }
-            );
-
-            if (!response.ok) {
-              const errorText = await response.text();
-              console.error(
-                `[analyze] API error: ${response.status}`,
-                errorText
-              );
-
-              // Rate limiting or overload -- retry same model
-              if (response.status === 429 || response.status === 503) {
-                lastError = new Error(
-                  `${currentModel}: ${response.status === 429 ? "Rate limited" : "Model overloaded"}`
-                );
-                continue;
-              }
-
-              // Model unavailable -- try fallback
-              if (response.status === 404 || response.status === 400) {
-                console.log(
-                  `[analyze] Model ${currentModel} unavailable, trying next model...`
-                );
-                lastError = new Error(`${currentModel}: Model unavailable`);
-                break;
-              }
-
-              throw new Error(`Gemini API error: ${response.status}`);
-            }
-
-            const data = await response.json();
-
-            // Extract text response (filter out thinking parts)
-            const responseText =
-              data.candidates?.[0]?.content?.parts
-                ?.filter((p: { text?: string }) => p.text)
-                ?.map((p: { text: string }) => p.text)
-                ?.join("") ?? "";
-
-            if (!responseText) {
-              lastError = new Error(
-                `${currentModel}: Empty response from Gemini`
-              );
-              continue;
-            }
-
-            // -----------------------------------------------------------
-            // Step 11: Parse response and validate structure
-            // -----------------------------------------------------------
-            try {
-              analysisResult = JSON.parse(responseText);
-            } catch {
-              lastError = new Error(
-                `${currentModel}: Failed to parse JSON response`
-              );
-              continue;
-            }
-
-            modelUsed = currentModel;
-
-            // Validate that key fields exist
-            if (!analysisResult) {
-              lastError = new Error(
-                `${currentModel}: Null analysis result`
-              );
-              continue;
-            }
-
-            // Ensure required top-level fields with fallback defaults
-            if (!analysisResult.executiveSummary) {
-              analysisResult.executiveSummary =
-                "Analysis completed but executive summary could not be generated.";
-            }
-
-            if (
-              !["compliant", "variances_required", "non_compliant"].includes(
-                analysisResult.overallStatus as string
-              )
-            ) {
-              analysisResult.overallStatus = "variances_required";
-            }
-
-            if (!analysisResult.approvalPathway) {
-              analysisResult.approvalPathway =
-                "Approval pathway could not be determined from available information.";
-            }
-
-            if (!analysisResult.estimatedTimeline) {
-              analysisResult.estimatedTimeline =
-                "Timeline could not be estimated from available information.";
-            }
-
-            // Ensure arrays exist
-            if (!Array.isArray(analysisResult.dimensionalCompliance)) {
-              analysisResult.dimensionalCompliance = [];
-            }
-            if (!Array.isArray(analysisResult.useCompliance)) {
-              analysisResult.useCompliance = [];
-            }
-            if (!Array.isArray(analysisResult.variancesRequired)) {
-              analysisResult.variancesRequired = [];
-            }
-            if (!Array.isArray(analysisResult.incentiveOpportunities)) {
-              analysisResult.incentiveOpportunities = [];
-            }
-            if (!Array.isArray(analysisResult.recommendedNextSteps)) {
-              analysisResult.recommendedNextSteps = [];
-            }
-            if (!Array.isArray(analysisResult.riskAssessment)) {
-              analysisResult.riskAssessment = [];
-            }
-
-            // Ensure areaPlanAlignment is an object if present
-            if (
-              analysisResult.areaPlanAlignment &&
-              typeof analysisResult.areaPlanAlignment !== "object"
-            ) {
-              analysisResult.areaPlanAlignment = {
-                score: 50,
-                alignedElements: [],
-                concerns: [],
-                recommendations: [],
-              };
-            }
-
-            console.log(
-              `[analyze] Analysis complete: status=${analysisResult.overallStatus}, model=${modelUsed}`
-            );
-
-            // Break out of retry loop on success
-            break;
-          } catch (error) {
-            console.error(
-              `[analyze] ${currentModel} attempt ${attempt + 1} error:`,
-              error
-            );
-            lastError =
-              error instanceof Error ? error : new Error(String(error));
-          }
+      let geminiReply: Awaited<ReturnType<typeof callGemini>>;
+      try {
+        geminiReply = await callGemini({
+          pair: MODELS.reasoning,
+          body: requestBody,
+          thinking: "HIGH",
+          retriesPerModel: RETRIES_PER_MODEL,
+          baseDelayMs: BASE_DELAY_MS,
+          // The old loop also retried on empty text and on text that is not a JSON object
+          accept: (reply) => isJsonObjectText(extractText(reply)),
+        });
+      } catch (error) {
+        if (error instanceof GeminiCallError) {
+          console.error("[analyze] Gemini call failed:", error.failure.detail);
+        } else {
+          console.error("[analyze] Unexpected error during Gemini call:", error);
         }
-
-        // If we have a result, break out of model loop
-        if (analysisResult) {
-          break;
-        }
-
-        console.log(
-          `[analyze] Exhausted ${RETRIES_PER_MODEL} retries for ${currentModel}`
-        );
-      }
-
-      // All models and retries exhausted with no result
-      if (!analysisResult) {
         const errorMessage =
-          lastError?.message ??
-          "Compliance analysis failed after multiple attempts with all models";
-
-        console.error(
-          "[analyze] All models and retries exhausted:",
-          errorMessage
-        );
+          error instanceof GeminiCallError
+            ? error.failure.userMessage
+            : GEMINI_USER_MESSAGES.unknown;
 
         // Update both records to error status
         await ctx.runMutation(
@@ -833,8 +679,78 @@ export const analyzeCompliance = action({
           errorMessage: `Compliance analysis failed: ${errorMessage}`,
         });
 
-        throw new Error(errorMessage);
+        throw toConvexError(error);
       }
+
+      // -------------------------------------------------------------------
+      // Step 11: Parse response and validate structure (accept() already proved it parses)
+      // -------------------------------------------------------------------
+      const modelUsed = geminiReply.modelUsed.id;
+      const analysisResult = JSON.parse(
+        extractText(geminiReply.json)
+      ) as Record<string, unknown>;
+
+
+      // Ensure required top-level fields with fallback defaults
+      if (!analysisResult.executiveSummary) {
+        analysisResult.executiveSummary =
+          "Analysis completed but executive summary could not be generated.";
+      }
+
+      if (
+        !["compliant", "variances_required", "non_compliant"].includes(
+          analysisResult.overallStatus as string
+        )
+      ) {
+        analysisResult.overallStatus = "variances_required";
+      }
+
+      if (!analysisResult.approvalPathway) {
+        analysisResult.approvalPathway =
+          "Approval pathway could not be determined from available information.";
+      }
+
+      if (!analysisResult.estimatedTimeline) {
+        analysisResult.estimatedTimeline =
+          "Timeline could not be estimated from available information.";
+      }
+
+      // Ensure arrays exist
+      if (!Array.isArray(analysisResult.dimensionalCompliance)) {
+        analysisResult.dimensionalCompliance = [];
+      }
+      if (!Array.isArray(analysisResult.useCompliance)) {
+        analysisResult.useCompliance = [];
+      }
+      if (!Array.isArray(analysisResult.variancesRequired)) {
+        analysisResult.variancesRequired = [];
+      }
+      if (!Array.isArray(analysisResult.incentiveOpportunities)) {
+        analysisResult.incentiveOpportunities = [];
+      }
+      if (!Array.isArray(analysisResult.recommendedNextSteps)) {
+        analysisResult.recommendedNextSteps = [];
+      }
+      if (!Array.isArray(analysisResult.riskAssessment)) {
+        analysisResult.riskAssessment = [];
+      }
+
+      // Ensure areaPlanAlignment is an object if present
+      if (
+        analysisResult.areaPlanAlignment &&
+        typeof analysisResult.areaPlanAlignment !== "object"
+      ) {
+        analysisResult.areaPlanAlignment = {
+          score: 50,
+          alignedElements: [],
+          concerns: [],
+          recommendations: [],
+        };
+      }
+
+      console.log(
+        `[analyze] Analysis complete: status=${analysisResult.overallStatus}, model=${modelUsed}`
+      );
 
       // -------------------------------------------------------------------
       // Step 12: Track analysis time
@@ -876,8 +792,13 @@ export const analyzeCompliance = action({
       };
     } catch (error) {
       // Top-level error handler: update both records to error status
+      // A Gemini failure arrives as a ConvexError whose message is already plain English
       const errorMessage =
-        error instanceof Error ? error.message : "Compliance analysis failed";
+        error instanceof ConvexError
+          ? String((error.data as { message?: unknown }).message ?? GEMINI_USER_MESSAGES.unknown)
+          : error instanceof Error
+            ? error.message
+            : "Compliance analysis failed";
 
       console.error("[analyze] Fatal error:", errorMessage);
 
