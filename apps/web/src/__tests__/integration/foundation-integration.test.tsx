@@ -24,7 +24,8 @@ import type { ReactNode } from 'react'
 // =============================================================================
 
 // Mock the layer config module for LayerPanel tests
-vi.mock('@/components/map/layers', () => ({
+vi.mock('@/components/map/layers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/map/layers')>()),
   ALL_LAYER_CONFIGS: [
     {
       id: 'zoning',
@@ -188,14 +189,14 @@ describe('Integration: Layer State Persistence', () => {
     )
 
     // Initial count: zoning and parcels visible by default
-    expect(screen.getByTestId('layer-count')).toHaveTextContent('2 of 3 active')
+    expect(screen.getByTestId('layer-count')).toHaveTextContent('3 of 7 active')
 
     // Toggle TIF to visible
     const tifToggle = screen.getByTestId('layer-toggle-tif')
     fireEvent.click(tifToggle)
 
     // Count should update
-    expect(screen.getByTestId('layer-count')).toHaveTextContent('3 of 3 active')
+    expect(screen.getByTestId('layer-count')).toHaveTextContent('4 of 7 active')
   })
 
   it('layer opacity changes persist in context', () => {

@@ -7,6 +7,17 @@ vi.mock('@/components/user-menu', () => ({
   UserMenu: () => <div data-testid="user-menu">User Menu</div>,
 }))
 
+// Header reads voice state from VoiceProvider (Gemini Live); stub the hook so the
+// shell renders without the real provider.
+const mockToggleSession = vi.fn()
+vi.mock('@/components/voice', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/voice')>()),
+  useVoice: () => ({
+    session: { state: 'inactive', isActive: false, error: null, transcript: [], currentTranscript: null },
+    toggleSession: mockToggleSession,
+  }),
+}))
+
 // Mock MapProvider to avoid Mapbox initialization
 vi.mock('@/contexts/MapContext', () => ({
   MapProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -57,7 +68,7 @@ describe('AppShell', () => {
     render(<AppShell chatPanel={mockChatPanel} mapPanel={mockMapPanel} />)
 
     expect(screen.getByTestId('app-header')).toBeInTheDocument()
-    expect(screen.getByText('MKE.dev')).toBeInTheDocument()
+    expect(screen.getByAltText('MKE.dev')).toBeInTheDocument()
     expect(screen.getByLabelText(/voice mode/i)).toBeInTheDocument()
     expect(screen.getByLabelText('Toggle 3D view')).toBeInTheDocument()
     expect(screen.getByLabelText('Toggle layers menu')).toBeInTheDocument()
@@ -76,20 +87,13 @@ describe('AppShell', () => {
     expect(screen.getByText('Zoning')).toBeInTheDocument()
   })
 
-  it('toggles voice state when voice button is clicked', () => {
-    const onVoiceToggle = vi.fn()
-    render(
-      <AppShell
-        chatPanel={mockChatPanel}
-        mapPanel={mockMapPanel}
-        onVoiceToggle={onVoiceToggle}
-        isVoiceActive={false}
-      />
-    )
+  it('toggles voice session when voice button is clicked', () => {
+    render(<AppShell chatPanel={mockChatPanel} mapPanel={mockMapPanel} />)
 
     const voiceButton = screen.getByLabelText('Enable voice mode')
     fireEvent.click(voiceButton)
 
-    expect(onVoiceToggle).toHaveBeenCalledTimes(1)
+    // The deprecated onVoiceToggle prop is ignored; the button drives useVoice().
+    expect(mockToggleSession).toHaveBeenCalledTimes(1)
   })
 })

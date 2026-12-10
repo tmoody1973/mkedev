@@ -26,7 +26,7 @@ config({ path: path.resolve(process.cwd(), ".env.local") });
 // Configuration
 // =============================================================================
 
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GOOGLE_GEMINI_API_KEY;
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const CONVEX_URL = process.env.NEXT_PUBLIC_CONVEX_URL;
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
 

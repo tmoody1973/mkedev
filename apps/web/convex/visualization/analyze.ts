@@ -2,15 +2,22 @@
 
 import { v } from "convex/values";
 import { action } from "../_generated/server";
+import { MODELS } from "../lib/models";
+import {
+  callGemini,
+  toConvexError,
+  GeminiCallError,
+  type GeminiAttemptInfo,
+  type GeminiResponseJson,
+} from "../lib/geminiClient";
+import { createTraceManager } from "../lib/opik";
 
 // =============================================================================
-// Site Analysis - Gemini 3 Flash Multimodal
+// Site Analysis - Gemini 4 Neon Multimodal
 // =============================================================================
 
-// Gemini analysis models - primary and fallback
-const GEMINI_ANALYSIS_MODEL_PRIMARY = "gemini-3-flash-preview";
-const GEMINI_ANALYSIS_MODEL_FALLBACK = "gemini-2.5-flash-preview";
 const RETRIES_PER_MODEL = 3;
+
 
 // Reuse zoningContext validator shape from generate.ts
 const zoningContextValidator = v.optional(
@@ -136,14 +143,6 @@ export const analyzeSite = action({
     console.log("[visualization/analyze] Image storage ID:", args.imageStorageId);
     console.log("[visualization/analyze] User question:", args.userQuestion);
 
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      console.error("[visualization/analyze] GEMINI_API_KEY not configured!");
-      throw new Error(
-        "GEMINI_API_KEY not configured - please add it to your Convex environment variables"
-      );
-    }
-
     const startTime = Date.now();
 
     // Get the image URL from Convex storage
@@ -196,211 +195,149 @@ export const analyzeSite = action({
         topP: 0.9,
         maxOutputTokens: 8192,
         responseMimeType: "application/json",
-        thinkingConfig: {
-          thinkingLevel: "MEDIUM",
-        },
       },
     };
 
-    // Retry logic with model fallback - follows pattern from generate.ts
-    const BASE_DELAY_MS = 3000;
-    const models = [GEMINI_ANALYSIS_MODEL_PRIMARY, GEMINI_ANALYSIS_MODEL_FALLBACK];
-    let lastError: Error | null = null;
+    // Trace the call (no-op until the Opik stub is replaced)
+    const tracer = createTraceManager();
+    tracer.startTrace({
+      name: "site-analysis",
+      input: {
+        hasUserQuestion: !!args.userQuestion,
+        hasZoningContext: !!args.zoningContext,
+      },
+      tags: ["site-analysis", "gemini", "milwaukee"],
+    });
+    const spanId = tracer.startSpan({
+      name: "llm-call",
+      input: { model: MODELS.reasoning.primary.id },
+      metadata: { temperature: 0.4 },
+    });
+    const attempts: GeminiAttemptInfo[] = [];
 
-    for (const currentModel of models) {
-      const isPrimary = currentModel === GEMINI_ANALYSIS_MODEL_PRIMARY;
-      console.log(
-        `[visualization/analyze] Trying model: ${currentModel} (${isPrimary ? "primary" : "fallback"})`
-      );
-
-      for (let attempt = 0; attempt < RETRIES_PER_MODEL; attempt++) {
-        if (attempt > 0) {
-          const delay =
-            BASE_DELAY_MS * Math.pow(2, attempt - 1) + Math.random() * 1000;
-          console.log(
-            `[visualization/analyze] Retry ${attempt + 1}/${RETRIES_PER_MODEL} for ${currentModel} after ${Math.round(delay)}ms`
-          );
-          await new Promise((resolve) => setTimeout(resolve, delay));
-        }
-
-        try {
-          console.log(
-            "[visualization/analyze] Calling API:",
-            `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:generateContent`
-          );
-
-          const response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:generateContent?key=${apiKey}`,
-            {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify(requestBody),
-            }
-          );
-
-          if (!response.ok) {
-            const errorText = await response.text();
-            console.error(
-              "[visualization/analyze] API error:",
-              response.status,
-              errorText
-            );
-
-            // Handle rate limiting and overload - retry
-            if (response.status === 429 || response.status === 503) {
-              lastError = new Error(
-                response.status === 429
-                  ? `${currentModel}: Rate limited - API is busy`
-                  : `${currentModel}: Model overloaded - API is at capacity`
-              );
-              continue; // Retry same model
-            }
-
-            // Model not found or unavailable - try fallback
-            if (response.status === 404 || response.status === 400) {
-              console.log(
-                `[visualization/analyze] Model ${currentModel} unavailable, trying next model...`
-              );
-              lastError = new Error(`${currentModel}: Model unavailable`);
-              break; // Move to next model
-            }
-
-            throw new Error(`Gemini API error: ${response.status}`);
-          }
-
-          const data = await response.json();
-          console.log(
-            "[visualization/analyze] Response received, structure:",
-            JSON.stringify({
-              model: currentModel,
-              hasCandidate: !!data.candidates?.[0],
-              hasContent: !!data.candidates?.[0]?.content,
-              partsCount: data.candidates?.[0]?.content?.parts?.length,
-              promptFeedback: data.promptFeedback,
-            })
-          );
-
-          // Extract text response
-          let responseText = "";
-          if (data.candidates && data.candidates.length > 0) {
-            const candidate = data.candidates[0];
-            if (candidate.content && candidate.content.parts) {
-              for (const part of candidate.content.parts) {
-                if (part.text) {
-                  responseText = part.text;
-                }
-              }
-            }
-          }
-
-          if (!responseText) {
-            console.error(
-              "[visualization/analyze] No text response. Full data:",
-              JSON.stringify(data, null, 2)
-            );
-
-            if (data.promptFeedback?.blockReason) {
-              lastError = new Error(
-                `Content blocked: ${data.promptFeedback.blockReason}`
-              );
-              continue;
-            }
-
-            lastError = new Error(
-              `${currentModel}: Empty response from model`
-            );
-            continue;
-          }
-
-          // Parse JSON response
-          let analysisResult;
-          try {
-            analysisResult = JSON.parse(responseText);
-          } catch (parseError) {
-            console.error(
-              "[visualization/analyze] JSON parse failed:",
-              parseError
-            );
-            console.error(
-              "[visualization/analyze] Raw response:",
-              responseText.substring(0, 500)
-            );
-            lastError = new Error(
-              `${currentModel}: Failed to parse JSON response`
-            );
-            continue;
-          }
-
-          const analysisTimeMs = Date.now() - startTime;
-          console.log(
-            `[visualization/analyze] Analysis completed in ${analysisTimeMs}ms using ${currentModel}`
-          );
-
-          // Ensure all required fields exist with defaults
-          const result = {
-            siteDescription: {
-              lotCharacteristics:
-                analysisResult.siteDescription?.lotCharacteristics || "",
-              existingConditions:
-                analysisResult.siteDescription?.existingConditions || "",
-              topography: analysisResult.siteDescription?.topography || "",
-              vegetation: analysisResult.siteDescription?.vegetation || "",
-            },
-            contextAnalysis: {
-              adjacentBuildings:
-                analysisResult.contextAnalysis?.adjacentBuildings || "",
-              neighborhoodCharacter:
-                analysisResult.contextAnalysis?.neighborhoodCharacter || "",
-              streetType: analysisResult.contextAnalysis?.streetType || "",
-              pedestrianEnvironment:
-                analysisResult.contextAnalysis?.pedestrianEnvironment || "",
-            },
-            developmentPotential: {
-              suitableUses:
-                analysisResult.developmentPotential?.suitableUses || [],
-              estimatedCapacity:
-                analysisResult.developmentPotential?.estimatedCapacity || "",
-              designConsiderations:
-                analysisResult.developmentPotential?.designConsiderations || [],
-              challenges:
-                analysisResult.developmentPotential?.challenges || [],
-              opportunities:
-                analysisResult.developmentPotential?.opportunities || [],
-            },
-            questionsToInvestigate:
-              analysisResult.questionsToInvestigate || [],
-            analysisTimeMs,
-            modelUsed: currentModel,
-          };
-
-          return result;
-        } catch (error) {
-          console.error(
-            `[visualization/analyze] ${currentModel} attempt ${attempt + 1} error:`,
-            error
-          );
-          lastError =
-            error instanceof Error ? error : new Error(String(error));
-          // Continue to next retry
-        }
+    // Retry, fallback model and plain-English errors live in the shared caller.
+    // A reply only counts if its text parses to a JSON object.
+    let reply: Awaited<ReturnType<typeof callGemini>>;
+    try {
+      reply = await callGemini({
+        pair: MODELS.reasoning,
+        body: requestBody,
+        thinking: "MEDIUM",
+        retriesPerModel: RETRIES_PER_MODEL,
+        accept: (json: GeminiResponseJson) => isJsonObjectText(extractText(json)),
+        onAttempt: (info) => {
+          attempts.push(info);
+        },
+      });
+    } catch (error) {
+      tracer.endSpan(spanId, {
+        output: {
+          error: error instanceof Error ? error.message : "Unknown error",
+          attempts,
+        },
+      });
+      await tracer.endTrace({
+        error: error instanceof Error ? error.message : String(error),
+        success: false,
+      });
+      if (error instanceof GeminiCallError) {
+        console.error(error.failure.detail);
+      } else {
+        console.error(error);
       }
-
-      // All retries for this model exhausted, try next model
-      console.log(
-        `[visualization/analyze] Exhausted ${RETRIES_PER_MODEL} retries for ${currentModel}, ${isPrimary ? "trying fallback model..." : "no more models to try"}`
-      );
+      throw toConvexError(error);
     }
 
-    // All models and retries exhausted
-    console.error(
-      "[visualization/analyze] All models and retries exhausted. Last error:",
-      lastError
-    );
-    throw new Error(
-      lastError?.message ||
-        "Failed to analyze site after multiple attempts. Please try again later."
-    );
+    const modelUsed = reply.modelUsed.id;
+    tracer.endSpan(spanId, {
+      output: { modelUsed, attempts },
+      model: modelUsed,
+      provider: "google",
+    });
+
+    // accept() already proved the text parses to a JSON object
+    const analysisResult = JSON.parse(extractText(reply.json)) as AnalysisJson;
+    const analysisTimeMs = Date.now() - startTime;
+
+    // Ensure all required fields exist with defaults
+    const result = {
+      siteDescription: {
+        lotCharacteristics:
+          analysisResult.siteDescription?.lotCharacteristics || "",
+        existingConditions:
+          analysisResult.siteDescription?.existingConditions || "",
+        topography: analysisResult.siteDescription?.topography || "",
+        vegetation: analysisResult.siteDescription?.vegetation || "",
+      },
+      contextAnalysis: {
+        adjacentBuildings:
+          analysisResult.contextAnalysis?.adjacentBuildings || "",
+        neighborhoodCharacter:
+          analysisResult.contextAnalysis?.neighborhoodCharacter || "",
+        streetType: analysisResult.contextAnalysis?.streetType || "",
+        pedestrianEnvironment:
+          analysisResult.contextAnalysis?.pedestrianEnvironment || "",
+      },
+      developmentPotential: {
+        suitableUses:
+          analysisResult.developmentPotential?.suitableUses || [],
+        estimatedCapacity:
+          analysisResult.developmentPotential?.estimatedCapacity || "",
+        designConsiderations:
+          analysisResult.developmentPotential?.designConsiderations || [],
+        challenges:
+          analysisResult.developmentPotential?.challenges || [],
+        opportunities:
+          analysisResult.developmentPotential?.opportunities || [],
+      },
+      questionsToInvestigate:
+        analysisResult.questionsToInvestigate || [],
+      analysisTimeMs,
+      modelUsed,
+    };
+
+    await tracer.endTrace({ success: true, modelUsed, analysisTimeMs });
+
+    return result;
   },
 });
+
+
+// =============================================================================
+// Reply helpers
+// =============================================================================
+
+/** The fields of the model's JSON that the result below reads. */
+interface AnalysisJson {
+  siteDescription?: { lotCharacteristics?: string; existingConditions?: string; topography?: string; vegetation?: string };
+  contextAnalysis?: { adjacentBuildings?: string; neighborhoodCharacter?: string; streetType?: string; pedestrianEnvironment?: string };
+  developmentPotential?: {
+    suitableUses?: string[];
+    estimatedCapacity?: string;
+    designConsiderations?: string[];
+    challenges?: string[];
+    opportunities?: string[];
+  };
+  questionsToInvestigate?: string[];
+}
+
+/** Join the text parts of the first candidate. */
+function extractText(json: GeminiResponseJson): string {
+  return (
+    json.candidates?.[0]?.content?.parts
+      ?.filter((p) => p.text)
+      .map((p) => p.text)
+      .join("") ?? ""
+  );
+}
+
+/** True when the text parses to a JSON object (not empty, not null). */
+function isJsonObjectText(text: string): boolean {
+  if (!text) return false;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null;
+  } catch {
+    return false;
+  }
+}

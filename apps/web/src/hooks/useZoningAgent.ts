@@ -5,6 +5,7 @@ import { useAction, useQuery } from 'convex/react';
 import { api } from '@/../convex/_generated/api';
 import type { GenerativeCard } from '@/components/chat/ChatPanel';
 import { classifyQueryComplexity } from '@/lib/queryComplexity';
+import { aiErrorMessage } from '@/lib/aiErrorMessage';
 
 /**
  * Tool result from the agent for generative UI rendering.
@@ -929,15 +930,16 @@ export function useZoningAgent(): UseZoningAgentReturn {
           currentIndex = endIndex;
         }, 30); // 30ms between ticks for smooth streaming
       } catch (err) {
-        const errorMessage =
-          err instanceof Error ? err.message : 'An error occurred';
+        // Keep the real cause: the bubble only shows a plain sentence.
+        console.error('[useZoningAgent] chat failed:', err);
+        const errorMessage = aiErrorMessage(err);
         setError(errorMessage);
 
         // Add error message to chat
         const errorResponse: AgentMessage = {
           id: `error-${Date.now()}`,
           role: 'assistant',
-          content: `I encountered an error: ${errorMessage}. Please try again.`,
+          content: errorMessage,
           timestamp: new Date(),
         };
 

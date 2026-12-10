@@ -12,16 +12,22 @@ import { v } from "convex/values";
 import { action } from "../_generated/server";
 import { api } from "../_generated/api";
 import { internal } from "../_generated/api";
+import { MODELS } from "../lib/models";
+import { coerceStringFields } from "./classifyFields";
+import { GEMINI_USER_MESSAGES } from "../lib/geminiErrors";
+import {
+  callGemini,
+  GeminiCallError,
+  toConvexError,
+  type GeminiResponseJson,
+} from "../lib/geminiClient";
 
 // =============================================================================
 // Configuration
 // =============================================================================
 
-const PRIMARY_MODEL = "gemini-3-flash-preview";
-const FALLBACK_MODEL = "gemini-3-pro-preview";
 const RETRIES_PER_MODEL = 3;
 const BASE_DELAY_MS = 2000;
-const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
 
 // Document classification types
 const DOCUMENT_TYPES = [
@@ -43,12 +49,25 @@ type DocumentType = (typeof DOCUMENT_TYPES)[number];
 // Helpers
 // =============================================================================
 
-function getGeminiApiKey(): string {
-  const apiKey = process.env.GEMINI_API_KEY ?? process.env.GOOGLE_GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY environment variable is not set");
+/** Join the text parts of the first candidate. */
+function extractText(json: GeminiResponseJson): string {
+  return (
+    json.candidates?.[0]?.content?.parts
+      ?.filter((p) => p.text)
+      .map((p) => p.text)
+      .join("") ?? ""
+  );
+}
+
+/** True when the text parses to a JSON object (not empty, not null). */
+function isJsonObjectText(text: string): boolean {
+  if (!text) return false;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null;
+  } catch {
+    return false;
   }
-  return apiKey;
 }
 
 /**
@@ -138,7 +157,6 @@ export const classifyDocument = action({
       status: "classifying",
     });
 
-    const apiKey = getGeminiApiKey();
     const systemInstruction = buildClassificationPrompt();
 
     // Fetch file and send as inline base64 (works for both PDFs and images)
@@ -167,255 +185,179 @@ export const classifyDocument = action({
       },
     ];
 
-    // 4. Call Gemini with retry and model fallback
-    const models = [PRIMARY_MODEL, FALLBACK_MODEL];
-    let lastError: Error | null = null;
-
-    for (const currentModel of models) {
-      const isPrimary = currentModel === PRIMARY_MODEL;
-      console.log(
-        `[classify] Trying model: ${currentModel} (${isPrimary ? "primary" : "fallback"})`
-      );
-
-      // Pro model doesn't support MINIMAL thinking level
-      const thinkingLevel = currentModel.includes("pro") ? "LOW" : "MINIMAL";
-
-      const requestBody = {
-        systemInstruction: {
-          parts: [{ text: systemInstruction }],
+    // 4. Call Gemini through the shared caller (retry, fallback, plain errors)
+    const requestBody = {
+      systemInstruction: {
+        parts: [{ text: systemInstruction }],
+      },
+      contents: [
+        {
+          parts: contentParts,
         },
-        contents: [
-          {
-            parts: contentParts,
-          },
-        ],
-        generationConfig: {
-          responseMimeType: "application/json",
-          temperature: 0.2,
-          maxOutputTokens: 2048,
-          thinkingConfig: {
-            thinkingLevel,
-          },
-        },
+      ],
+      generationConfig: {
+        responseMimeType: "application/json",
+        temperature: 0.2,
+        maxOutputTokens: 2048,
+      },
+    };
+
+    let responseText: string;
+    try {
+      const { json } = await callGemini({
+        pair: MODELS.bulk,
+        body: requestBody,
+        thinking: "MINIMAL",
+        retriesPerModel: RETRIES_PER_MODEL,
+        baseDelayMs: BASE_DELAY_MS,
+        // The old loop also retried on empty text and on text that is not a JSON object
+        accept: (reply) => isJsonObjectText(extractText(reply)),
+      });
+      responseText = extractText(json);
+    } catch (error) {
+      if (error instanceof GeminiCallError) {
+        console.error("[classify] Gemini call failed:", error.failure.detail);
+      } else {
+        console.error("[classify] Unexpected error during Gemini call:", error);
+      }
+      await ctx.runMutation(internal.documents.upload.updateStatus, {
+        documentId,
+        status: "error",
+        errorMessage:
+          error instanceof GeminiCallError
+            ? error.failure.userMessage
+            : GEMINI_USER_MESSAGES.unknown,
+      });
+      throw toConvexError(error);
+    }
+
+    let classificationResult: {
+      type: DocumentType;
+      confidence: number;
+      summary: string;
+      extractedData: {
+        projectAddress?: string;
+        proposedUse?: string;
+        buildingHeight?: string;
+        stories?: number;
+        unitCount?: number;
+        squareFootage?: number;
+        parkingSpaces?: number;
+        lotSize?: string;
       };
+    };
+    try {
+      // 5. Parse and validate JSON response (accept() already proved it parses)
+      const classification: {
+        type: DocumentType;
+        confidence: number;
+        summary: string;
+        extractedData: {
+          projectAddress?: string | null;
+          proposedUse?: string | null;
+          buildingHeight?: string | null;
+          stories?: number | null;
+          unitCount?: number | null;
+          squareFootage?: number | null;
+          parkingSpaces?: number | null;
+          lotSize?: string | null;
+        };
+      } = JSON.parse(responseText);
 
-      for (let attempt = 0; attempt < RETRIES_PER_MODEL; attempt++) {
-        if (attempt > 0) {
-          const delay =
-            BASE_DELAY_MS * Math.pow(2, attempt - 1) + Math.random() * 1000;
-          console.log(
-            `[classify] Retry ${attempt + 1}/${RETRIES_PER_MODEL} for ${currentModel} after ${Math.round(delay)}ms`
-          );
-          await new Promise((resolve) => setTimeout(resolve, delay));
-        }
 
-        try {
-          const response = await fetch(
-            `${GEMINI_API_BASE}/models/${currentModel}:generateContent?key=${apiKey}`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(requestBody),
-            }
-          );
-
-          if (!response.ok) {
-            const errorText = await response.text();
-            console.error(
-              `[classify] API error: ${response.status}`,
-              errorText
-            );
-
-            // Rate limiting or overload -- retry same model
-            if (response.status === 429 || response.status === 503) {
-              lastError = new Error(
-                `${currentModel}: ${response.status === 429 ? "Rate limited" : "Model overloaded"}`
-              );
-              continue;
-            }
-
-            // Model not found -- try fallback
-            if (response.status === 404) {
-              console.log(
-                `[classify] Model ${currentModel} not found, trying next model...`
-              );
-              lastError = new Error(`${currentModel}: Model not found`);
-              break;
-            }
-
-            // Bad request -- log full error and try fallback
-            if (response.status === 400) {
-              console.error(
-                `[classify] Bad request for ${currentModel}:`,
-                errorText
-              );
-              lastError = new Error(`${currentModel}: Bad request - ${errorText.slice(0, 200)}`);
-              break;
-            }
-
-            throw new Error(`Gemini API error: ${response.status} - ${errorText.slice(0, 200)}`);
-          }
-
-          const data = await response.json();
-
-          // Extract text response
-          const responseText =
-            data.candidates?.[0]?.content?.parts
-              ?.filter((p: { text?: string }) => p.text)
-              ?.map((p: { text: string }) => p.text)
-              ?.join("") ?? "";
-
-          if (!responseText) {
-            lastError = new Error(
-              `${currentModel}: Empty response from Gemini`
-            );
-            continue;
-          }
-
-          // 5. Parse and validate JSON response
-          let classification: {
-            type: DocumentType;
-            confidence: number;
-            summary: string;
-            extractedData: {
-              projectAddress?: string | null;
-              proposedUse?: string | null;
-              buildingHeight?: string | null;
-              stories?: number | null;
-              unitCount?: number | null;
-              squareFootage?: number | null;
-              parkingSpaces?: number | null;
-              lotSize?: string | null;
-            };
-          };
-
-          try {
-            classification = JSON.parse(responseText);
-          } catch {
-            lastError = new Error(
-              `${currentModel}: Failed to parse JSON response`
-            );
-            continue;
-          }
-
-          // Validate document type
-          if (!DOCUMENT_TYPES.includes(classification.type)) {
-            classification.type = "unknown";
-          }
-
-          // Clamp confidence to 0-1
-          classification.confidence = Math.max(
-            0,
-            Math.min(1, classification.confidence ?? 0.5)
-          );
-
-          // Ensure summary exists
-          if (!classification.summary) {
-            classification.summary = "Document classification completed.";
-          }
-
-          // Ensure extractedData exists
-          if (!classification.extractedData) {
-            classification.extractedData = {};
-          }
-
-          // Helper: parse a numeric value from a possibly string field
-          const parseNumeric = (val: unknown): number | undefined => {
-            if (val == null) return undefined;
-            if (typeof val === "number") return val;
-            if (typeof val === "string") {
-              const num = parseFloat(val.replace(/[^0-9.]/g, ""));
-              return isNaN(num) ? undefined : num;
-            }
-            return undefined;
-          };
-
-          // Normalize null values to undefined for Convex compatibility
-          // Numeric fields are parsed from strings (Gemini may return "2,900 SF")
-          const extractedData = {
-            projectAddress:
-              classification.extractedData.projectAddress ?? undefined,
-            proposedUse:
-              classification.extractedData.proposedUse ?? undefined,
-            buildingHeight:
-              classification.extractedData.buildingHeight ?? undefined,
-            stories: parseNumeric(classification.extractedData.stories),
-            unitCount: parseNumeric(classification.extractedData.unitCount),
-            squareFootage: parseNumeric(classification.extractedData.squareFootage),
-            parkingSpaces: parseNumeric(classification.extractedData.parkingSpaces),
-            lotSize: classification.extractedData.lotSize ?? undefined,
-          };
-
-          const classificationResult = {
-            type: classification.type,
-            confidence: classification.confidence,
-            summary: classification.summary,
-            extractedData,
-          };
-
-          console.log(
-            `[classify] Classification complete: type=${classificationResult.type}, confidence=${classificationResult.confidence}`
-          );
-
-          // 6. Update document with classification and status "classified"
-          await ctx.runMutation(internal.documents.upload.updateStatus, {
-            documentId,
-            status: "classified",
-            classification: classificationResult,
-          });
-
-          // 7. Auto-trigger enrichment if an address was found (Task 3.3)
-          if (extractedData.projectAddress) {
-            console.log(
-              `[classify] Address found: "${extractedData.projectAddress}", auto-triggering enrichment`
-            );
-            try {
-              await ctx.runAction(
-                api.documents.enrich.enrichDocument,
-                { documentId }
-              );
-            } catch (enrichError) {
-              // Enrichment failure should not fail the classification
-              console.error(
-                "[classify] Enrichment failed (non-fatal):",
-                enrichError
-              );
-            }
-          } else {
-            console.log(
-              "[classify] No address found in document, skipping enrichment. UI will prompt user."
-            );
-          }
-
-          return classificationResult;
-        } catch (error) {
-          console.error(
-            `[classify] ${currentModel} attempt ${attempt + 1} error:`,
-            error
-          );
-          lastError =
-            error instanceof Error ? error : new Error(String(error));
-        }
+      // Validate document type
+      if (!DOCUMENT_TYPES.includes(classification.type)) {
+        classification.type = "unknown";
       }
 
+      // Clamp confidence to 0-1
+      classification.confidence = Math.max(
+        0,
+        Math.min(1, classification.confidence ?? 0.5)
+      );
+
+      // Ensure summary exists
+      if (!classification.summary) {
+        classification.summary = "Document classification completed.";
+      }
+
+      // Ensure extractedData exists
+      if (!classification.extractedData) {
+        classification.extractedData = {};
+      }
+
+      // Helper: parse a numeric value from a possibly string field
+      const parseNumeric = (val: unknown): number | undefined => {
+        if (val == null) return undefined;
+        if (typeof val === "number") return val;
+        if (typeof val === "string") {
+          const num = parseFloat(val.replace(/[^0-9.]/g, ""));
+          return isNaN(num) ? undefined : num;
+        }
+        return undefined;
+      };
+
+      // Normalize null values to undefined for Convex compatibility
+      // Numeric fields are parsed from strings (Gemini may return "2,900 SF")
+      const strings = coerceStringFields(classification.extractedData);
+      const extractedData = {
+        ...strings,
+        stories: parseNumeric(classification.extractedData.stories),
+        unitCount: parseNumeric(classification.extractedData.unitCount),
+        squareFootage: parseNumeric(classification.extractedData.squareFootage),
+        parkingSpaces: parseNumeric(classification.extractedData.parkingSpaces),
+      };
+
+      classificationResult = {
+        type: classification.type,
+        confidence: classification.confidence,
+        summary: classification.summary,
+        extractedData,
+      };
+
       console.log(
-        `[classify] Exhausted ${RETRIES_PER_MODEL} retries for ${currentModel}`
+        `[classify] Classification complete: type=${classificationResult.type}, confidence=${classificationResult.confidence}`
+      );
+
+      // 6. Update document with classification and status "classified"
+      await ctx.runMutation(internal.documents.upload.updateStatus, {
+        documentId,
+        status: "classified",
+        classification: classificationResult,
+      });
+    } catch (err) {
+      console.error("[classify] post-processing failed:", err);
+      await ctx.runMutation(internal.documents.upload.updateStatus, {
+        documentId,
+        status: "error",
+        errorMessage: GEMINI_USER_MESSAGES.unknown,
+      });
+      throw toConvexError(err);
+    }
+
+    // 7. Auto-trigger enrichment if an address was found (Task 3.3)
+    if (classificationResult.extractedData.projectAddress) {
+      console.log(
+        `[classify] Address found: "${classificationResult.extractedData.projectAddress}", auto-triggering enrichment`
+      );
+      try {
+        await ctx.runAction(
+          api.documents.enrich.enrichDocument,
+          { documentId }
+        );
+      } catch (enrichError) {
+        // Enrichment failure should not fail the classification
+        console.error(
+          "[classify] Enrichment failed (non-fatal):",
+          enrichError
+        );
+      }
+    } else {
+      console.log(
+        "[classify] No address found in document, skipping enrichment. UI will prompt user."
       );
     }
 
-    // All models and retries exhausted -- set error status
-    const errorMessage =
-      lastError?.message ??
-      "Classification failed after multiple attempts with all models";
-
-    console.error("[classify] All models and retries exhausted:", errorMessage);
-
-    await ctx.runMutation(internal.documents.upload.updateStatus, {
-      documentId,
-      status: "error",
-      errorMessage,
-    });
-
-    throw new Error(errorMessage);
+    return classificationResult;
   },
 });

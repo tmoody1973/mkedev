@@ -14,6 +14,7 @@ import { v } from "convex/values";
 import { action, mutation, query } from "../_generated/server";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { geminiHeaders, getGeminiApiKey } from "../lib/geminiClient";
 
 // =============================================================================
 // Configuration
@@ -33,14 +34,6 @@ type StoreCategory =
 // =============================================================================
 // Helpers
 // =============================================================================
-
-function getGeminiApiKey(): string {
-  const apiKey = process.env.GEMINI_API_KEY ?? process.env.GOOGLE_GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY environment variable is not set");
-  }
-  return apiKey;
-}
 
 // =============================================================================
 // Convex Queries
@@ -303,10 +296,10 @@ export const createStore = action({
     try {
       // Create File Search Store in Gemini
       const response = await fetch(
-        `${GEMINI_API_BASE}/fileSearchStores?key=${apiKey}`,
+        `${GEMINI_API_BASE}/fileSearchStores`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: geminiHeaders(apiKey),
           body: JSON.stringify({
             displayName: args.displayName,
           }),
@@ -376,10 +369,10 @@ export const listGeminiStores = action({
 
     try {
       const response = await fetch(
-        `${GEMINI_API_BASE}/fileSearchStores?key=${apiKey}`,
+        `${GEMINI_API_BASE}/fileSearchStores`,
         {
           method: "GET",
-          headers: { "Content-Type": "application/json" },
+          headers: geminiHeaders(apiKey),
         }
       );
 
@@ -472,11 +465,12 @@ export const uploadToStore = action({
 
       // Upload directly to the File Search Store
       const uploadResponse = await fetch(
-        `${GEMINI_API_BASE}/${storeRecord.name}:uploadFile?key=${apiKey}`,
+        `${GEMINI_API_BASE}/${storeRecord.name}:uploadFile`,
         {
           method: "POST",
           headers: {
             "Content-Type": mimeType,
+            "x-goog-api-key": apiKey,
             "X-Goog-Upload-Protocol": "raw",
           },
           body: binaryContent,
@@ -578,10 +572,10 @@ export const testConnection = action({
 
     try {
       const response = await fetch(
-        `${GEMINI_API_BASE}/fileSearchStores?key=${apiKey}`,
+        `${GEMINI_API_BASE}/fileSearchStores`,
         {
           method: "GET",
-          headers: { "Content-Type": "application/json" },
+          headers: geminiHeaders(apiKey),
         }
       );
 
@@ -631,10 +625,10 @@ export const syncStoresFromGemini = action({
     try {
       // List stores from Gemini API
       const response = await fetch(
-        `${GEMINI_API_BASE}/fileSearchStores?key=${apiKey}`,
+        `${GEMINI_API_BASE}/fileSearchStores`,
         {
           method: "GET",
-          headers: { "Content-Type": "application/json" },
+          headers: geminiHeaders(apiKey),
         }
       );
 

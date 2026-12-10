@@ -3,6 +3,7 @@
 import { useState, useCallback } from 'react';
 import { Sparkles, Loader2, Search } from 'lucide-react';
 import { useVisualizerStore } from '@/stores';
+import { aiErrorMessage } from '@/lib/aiErrorMessage';
 import { useAction, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import type { Id } from '../../../convex/_generated/dataModel';
@@ -204,9 +205,7 @@ export function PromptInput() {
       }
     } catch (error) {
       console.error('Generation error:', error);
-      setGenerationError(
-        error instanceof Error ? error.message : 'Failed to generate visualization'
-      );
+      setGenerationError(aiErrorMessage(error));
       setMode('edit');
     } finally {
       setIsGenerating(false);
@@ -248,9 +247,7 @@ export function PromptInput() {
       setMode('result');
     } catch (error) {
       console.error('Analysis error:', error);
-      setAnalysisError(
-        error instanceof Error ? error.message : 'Failed to analyze site'
-      );
+      setAnalysisError(aiErrorMessage(error));
       setMode('edit');
     } finally {
       setIsAnalyzing(false);

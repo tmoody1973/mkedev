@@ -16,14 +16,16 @@
 import { v } from "convex/values";
 import { action, internalAction } from "../_generated/server";
 import { api, internal } from "../_generated/api";
+import { geminiHeaders, getGeminiApiKey } from "../lib/geminiClient";
+import { MODELS, clampThinking } from "../lib/models";
 
 // =============================================================================
 // Configuration
 // =============================================================================
 
 // Gemini 3 models for Gemini 3 Hackathon
-const GEMINI_FLASH_MODEL = "gemini-3-flash-preview"; // Fast, 1M context
-const GEMINI_PRO_MODEL = "gemini-3-pro-preview"; // Thinking, 1M context
+const GEMINI_FLASH_MODEL = MODELS.cached.primary.id; // Fast, 1M context
+const GEMINI_PRO_MODEL = MODELS.cached.fallback.id; // Thinking path
 const CACHE_TTL_SECONDS = 3600; // 1 hour cache
 
 // =============================================================================
@@ -56,14 +58,6 @@ interface DeepAnalysisResult {
 // =============================================================================
 // Helper Functions
 // =============================================================================
-
-function getGeminiApiKey(): string {
-  const apiKey = process.env.GEMINI_API_KEY ?? process.env.GOOGLE_GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY environment variable is not set");
-  }
-  return apiKey;
-}
 
 /**
  * Determine if a query benefits from full context vs RAG
@@ -228,10 +222,10 @@ export const createContextCache = action({
 
       // Create cached content via Gemini API
       const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/cachedContents?key=${apiKey}`,
+        `https://generativelanguage.googleapis.com/v1beta/cachedContents`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: geminiHeaders(apiKey),
           body: JSON.stringify({
             model: `models/${GEMINI_FLASH_MODEL}`,
             displayName: "mke-zoning-corpus-v1",
@@ -296,10 +290,10 @@ export const listCaches = action({
     const apiKey = getGeminiApiKey();
 
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/cachedContents?key=${apiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/cachedContents`,
       {
         method: "GET",
-        headers: { "Content-Type": "application/json" },
+        headers: geminiHeaders(apiKey),
       }
     );
 
@@ -449,8 +443,9 @@ When answering:
     // Add Thinking Levels for Gemini 3 Pro - KEY HACKATHON FEATURE
     if (useThinkingModel) {
       // Gemini 3 uses thinkingLevel (low/high) and includeThoughts
+      const thinkingLevel = clampThinking(MODELS.cached.fallback, "HIGH");
       (requestBody.generationConfig as Record<string, unknown>).thinkingConfig = {
-        thinkingLevel: "high", // Use high for all complex/feasibility queries
+        ...(thinkingLevel ? { thinkingLevel: thinkingLevel.toLowerCase() } : {}),
         includeThoughts: true, // Return the reasoning in response
       };
       console.log(`[DeepAnalysis] Gemini 3 Thinking enabled: high (${queryType})`);
@@ -458,10 +453,10 @@ When answering:
 
     // Make API call to Gemini 3
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: geminiHeaders(apiKey),
         body: JSON.stringify(requestBody),
       }
     );

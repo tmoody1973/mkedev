@@ -371,10 +371,10 @@ async function main() {
     return;
   }
 
-  // Check for API key (try GOOGLE_GEMINI_API_KEY first, then GEMINI_API_KEY)
-  const apiKey = process.env.GOOGLE_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
+  // Check for API key
+  const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    console.error("❌ No Gemini API key found. Set GOOGLE_GEMINI_API_KEY or GEMINI_API_KEY");
+    console.error("❌ No Gemini API key found. Set GEMINI_API_KEY");
     process.exit(1);
   }
   console.log(`Using API key: ${apiKey.substring(0, 10)}...`);
@@ -384,7 +384,7 @@ async function main() {
   // Initialize Gemini
   const genai = new GoogleGenerativeAI(apiKey);
   const model = genai.getGenerativeModel({
-    model: "gemini-2.0-flash-exp",
+    model: "gemini-3-flash-preview",
     generationConfig: {
       responseMimeType: "application/json",
     },

@@ -18,13 +18,13 @@ async function main() {
 
   // Check for required environment variables
   const mapboxToken = process.env.MAPBOX_ACCESS_TOKEN || process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN;
-  const geminiKey = process.env.GOOGLE_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
+  const geminiKey = process.env.GEMINI_API_KEY;
 
   if (!mapboxToken) {
     console.warn('⚠️  MAPBOX_ACCESS_TOKEN not set - geocoding will fail');
   }
   if (!geminiKey) {
-    console.error('❌ GOOGLE_GEMINI_API_KEY not set - agent cannot run');
+    console.error('❌ GEMINI_API_KEY not set - agent cannot run');
     process.exit(1);
   }
 

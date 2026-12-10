@@ -23,7 +23,7 @@ import {
 export const zoningInterpreterAgent = new LlmAgent({
   name: ZONING_AGENT_NAME,
   description: ZONING_AGENT_DESCRIPTION,
-  model: 'gemini-2.0-flash',
+  model: 'gemini-3-flash-preview',
   instruction: ZONING_AGENT_INSTRUCTION,
   tools: zoningTools,
 });
