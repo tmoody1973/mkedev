@@ -20,6 +20,7 @@ import type * as developmentSites from "../developmentSites.js";
 import type * as documents_analyze from "../documents/analyze.js";
 import type * as documents_analyzeHelpers from "../documents/analyzeHelpers.js";
 import type * as documents_classify from "../documents/classify.js";
+import type * as documents_classifyFields from "../documents/classifyFields.js";
 import type * as documents_enrich from "../documents/enrich.js";
 import type * as documents_upload from "../documents/upload.js";
 import type * as gemini from "../gemini.js";
@@ -74,6 +75,7 @@ declare const fullApi: ApiFromModules<{
   "documents/analyze": typeof documents_analyze;
   "documents/analyzeHelpers": typeof documents_analyzeHelpers;
   "documents/classify": typeof documents_classify;
+  "documents/classifyFields": typeof documents_classifyFields;
   "documents/enrich": typeof documents_enrich;
   "documents/upload": typeof documents_upload;
   gemini: typeof gemini;
