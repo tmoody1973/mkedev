@@ -20,7 +20,7 @@ Option 3. Claude recommended it and Tarik approved the written design.
 
 - Chat answers, document analysis and site analysis use Gemini 4 Neon. If Neon fails, the app falls back (switches to a backup model) to Gemini 3 Flash.
 - Images use Nano Banana 3. The backup is the previous image model, Gemini 3 Pro Image.
-- Cheap background work (sorting uploaded documents by type, document-ingestion jobs) uses Gemini 3 Flash, the cheaper and faster model. The backup is Gemini 2.5 Flash.
+- Cheap background work (sorting uploaded documents by type, document-ingestion jobs, which are jobs that load city documents into the app's search) uses Gemini 3 Flash, the cheaper and faster model. The backup is Gemini 2.5 Flash.
 - Voice was deliberately left on its existing model.
 - Neon's reported list price is about $3 per million input tokens and $15 per million output tokens (a token is roughly three-quarters of a word). These are third-party reported figures, not confirmed from a Google price page.
 - All names now sit in one file, `apps/web/convex/lib/models.ts`. Convex (the app's backend service, which stores data and runs the server-side functions) reads from it.
@@ -32,14 +32,15 @@ Two facts shaped the design:
 
 ## What we gave up
 
+- Neon costs more per answer than the older models, and we have not confirmed its price.
 - Two tiers of model means the answers and the background sorting can disagree in quality.
 - The split has to be maintained as Google changes its lineup.
 - Deep analysis does not get the newest model.
 
 ## How we'll know if this was right
 
-- The server log stays quiet during normal chat. The shared caller writes one log line only when a call needed a retry (a second attempt), dropped to the backup, or failed. Silence means the first-choice model answered on the first try.
-- The monthly Google bill matches what we expect from the split.
+- The server log (the running record the backend keeps of what happened) stays quiet during normal chat. The shared caller writes one log line only when a call needed a retry (a second attempt), dropped to the backup, or failed. Silence means the first-choice model answered on the first try.
+- The monthly Google bill is compared with the month before the change, and any large rise is explained.
 - The next model retirement is fixed by editing one file.
 
 ## What actually happened

@@ -12,7 +12,7 @@ Dated entries. Each answers three questions: what did we expect, what happened, 
 - When a paid service fails, check billing and credentials before reading code.
 - An error message that hides the reason costs more than the outage.
 - One name for one secret.
-- A backup that silently takes over can hide a broken first choice, so a fallback should always leave a trace.
+- A backup that silently takes over can hide a broken first choice, so a fallback, a backup model the app switches to, should always leave a trace.
 
 ## 2026-12-09: The new image model rejected the old request
 
