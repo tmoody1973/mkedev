@@ -3,6 +3,14 @@ import { render, screen, waitFor } from '@testing-library/react'
 import { MapContainer, MapPlaceholder } from '@/components/map'
 import { MapProvider } from '@/contexts/MapContext'
 
+// The map's data-layer hooks call convex/react; no ConvexProvider exists in tests.
+vi.mock('convex/react', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('convex/react')>()),
+  useQuery: () => undefined,
+  useMutation: () => vi.fn(),
+  useAction: () => vi.fn(),
+}))
+
 // Mock environment variable
 const originalEnv = process.env
 
@@ -48,7 +56,7 @@ describe('MapContainer', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByText('Map Error')).toBeInTheDocument()
+      expect(screen.getByText('Map Failed to Load')).toBeInTheDocument()
       expect(
         screen.getByText(/Mapbox access token is not configured/)
       ).toBeInTheDocument()

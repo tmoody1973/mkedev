@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ChatPanel, type ChatMessage } from '@/components/chat'
 
@@ -133,8 +133,10 @@ describe('ChatPanel', () => {
     it('shows loading indicator when isLoading is true', () => {
       render(<ChatPanel messages={mockMessages} isLoading={true} />)
 
-      expect(screen.getByTestId('loading-indicator')).toBeInTheDocument()
-      expect(screen.getByRole('status')).toBeInTheDocument()
+      const indicator = screen.getByTestId('loading-indicator')
+      expect(indicator).toBeInTheDocument()
+      // Scope to the loading indicator: other status elements (e.g. thinking-level badge) also exist.
+      expect(within(indicator).getByRole('status')).toBeInTheDocument()
     })
 
     it('hides loading indicator when isLoading is false', () => {
@@ -218,10 +220,9 @@ describe('ChatPanel', () => {
     it('has accessible loading announcement', () => {
       render(<ChatPanel messages={[]} isLoading={true} />)
 
-      expect(screen.getByRole('status')).toHaveAttribute(
-        'aria-label',
-        'Assistant is typing'
-      )
+      expect(
+        within(screen.getByTestId('loading-indicator')).getByRole('status')
+      ).toHaveAttribute('aria-label', 'Assistant is thinking')
     })
 
     it('input has accessible label', () => {

@@ -29,6 +29,17 @@ vi.mock('@/components/user-menu', () => ({
   UserMenu: () => <div data-testid="user-menu">User Menu</div>,
 }))
 
+// Header reads voice state from VoiceProvider (Gemini Live); stub the hook so the
+// shell renders without the real provider.
+const mockToggleSession = vi.fn()
+vi.mock('@/components/voice', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/voice')>()),
+  useVoice: () => ({
+    session: { state: 'inactive', isActive: false, error: null, transcript: [], currentTranscript: null },
+    toggleSession: mockToggleSession,
+  }),
+}))
+
 // Mock localStorage
 const localStorageMock = (() => {
   let store: Record<string, string> = {}
@@ -89,14 +100,20 @@ describe('3D Map Integration', () => {
   it('Header 3D button reflects is3DMode state', () => {
     const toggle3DMode = vi.fn()
     const { rerender } = render(
-      <Header is3DMode={false} on3DToggle={toggle3DMode} />
+      <MapProvider>
+        <Header is3DMode={false} on3DToggle={toggle3DMode} />
+      </MapProvider>
     )
 
     const button = screen.getByLabelText('Toggle 3D view')
     expect(button).toHaveAttribute('aria-pressed', 'false')
     expect(button.className).toContain('bg-white')
 
-    rerender(<Header is3DMode={true} on3DToggle={toggle3DMode} />)
+    rerender(
+      <MapProvider>
+        <Header is3DMode={true} on3DToggle={toggle3DMode} />
+      </MapProvider>
+    )
     expect(button).toHaveAttribute('aria-pressed', 'true')
     expect(button.className).toContain('bg-sky-500')
   })

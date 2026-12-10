@@ -4,7 +4,8 @@ import { MapProvider } from '@/contexts/MapContext'
 import { LayerPanel } from '@/components/map/LayerPanel'
 
 // Mock the layer config module
-vi.mock('@/components/map/layers', () => ({
+vi.mock('@/components/map/layers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/map/layers')>()),
   ALL_LAYER_CONFIGS: [
     {
       id: 'zoning',
@@ -47,8 +48,8 @@ describe('LayerPanel', () => {
 
     expect(screen.getByTestId('layer-panel')).toBeInTheDocument()
     expect(screen.getByText('Map Layers')).toBeInTheDocument()
-    // Default: 2 visible (zoning, parcels), 1 hidden (tif)
-    expect(screen.getByTestId('layer-count')).toHaveTextContent('2 of 3 active')
+    // Default: 3 visible (zoning, parcels, homes) of 7 (3 mocked + 4 real data layers)
+    expect(screen.getByTestId('layer-count')).toHaveTextContent('3 of 7 active')
   })
 
   it('expands and collapses panel when toggle is clicked', () => {
@@ -79,22 +80,22 @@ describe('LayerPanel', () => {
   it('updates layer count when visibility is toggled', () => {
     renderWithProvider(<LayerPanel defaultExpanded />)
 
-    // Initial count: 2 of 3 active
-    expect(screen.getByTestId('layer-count')).toHaveTextContent('2 of 3 active')
+    // Initial count: 3 of 7 active
+    expect(screen.getByTestId('layer-count')).toHaveTextContent('3 of 7 active')
 
     // Find and click the TIF layer toggle to turn it on
     const tifToggle = screen.getByTestId('layer-toggle-tif')
     fireEvent.click(tifToggle)
 
-    // Count should now be 3 of 3 active
-    expect(screen.getByTestId('layer-count')).toHaveTextContent('3 of 3 active')
+    // Count should now be 4 of 7 active
+    expect(screen.getByTestId('layer-count')).toHaveTextContent('4 of 7 active')
 
     // Click zoning toggle to turn it off
     const zoningToggle = screen.getByTestId('layer-toggle-zoning')
     fireEvent.click(zoningToggle)
 
-    // Count should now be 2 of 3 active
-    expect(screen.getByTestId('layer-count')).toHaveTextContent('2 of 3 active')
+    // Count should now be 3 of 7 active
+    expect(screen.getByTestId('layer-count')).toHaveTextContent('3 of 7 active')
   })
 
   it('displays layer items with correct visibility state', () => {
