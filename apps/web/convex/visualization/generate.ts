@@ -17,6 +17,9 @@ import {
 const RETRIES_PER_MODEL = 3;
 const BASE_DELAY_MS = 3000;
 
+// Output resolution requested from the image model ("1K" = 1024px long side).
+const IMAGE_OUTPUT_SIZE = "1K";
+
 
 // Zoning context type
 const zoningContextValidator = v.optional(
@@ -315,6 +318,8 @@ export const generate = action({
         // No maxOutputTokens: Nano Banana 3 answers 400 "max_output_tokens is not supported for this model"
         // Enable image generation mode
         responseModalities: ["TEXT", "IMAGE"],
+        // Without this the output matches the input size (a 512px upload came back 512px).
+        imageConfig: { imageSize: IMAGE_OUTPUT_SIZE },
       },
     };
 

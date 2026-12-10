@@ -63,3 +63,17 @@ Mask run: the call succeeded with a valid image. I did not open either generated
 - Whether the masked area actually changed (images not viewed).
 - Whether `maxOutputTokens` is rejected only by this model; the fallback accepted it.
 - Why the first fallback image was 1024x1024.
+
+## 2026-12-09 follow-up: output size (512 vs 1024)
+
+Question: why did Nano Banana 3 return 512x512 where the old model gave 1024x1024?
+
+Finding: the Task 6 test input was a 512x512 PNG (the 1024 source downscaled so the base64 fit on a command line). The docs say the output defaults to "matching the input image size or a 1:1 square", so the 512 output was the model matching a small test image, not a model limit. The fallback model returned 1024 for the same 512 input, which is why it looked like a regression.
+
+Change: `generationConfig.imageConfig.imageSize = "1K"` (constant `IMAGE_OUTPUT_SIZE` in `visualization/generate.ts`). `aspectRatio` is not set, so the shape follows the user's image. `maxOutputTokens` stays out.
+
+| Render | Setting sent | modelUsed | Returned size | Seconds (wall / generationTimeMs) |
+|---|---|---|---|---|
+| 1 | same 512x512 PNG source, `imageSize: "1K"` | gemini-nano-banana-3 (first try, no fallback) | 1024x1024 jpeg | 13 / 10730 |
+
+`gemini-nano-banana-3` accepts `imageSize` (no 400, no fallback) and upscales a 512 input to 1024. The output was a real edit (the source street scene with a modern three-storey townhouse inserted). Note `generatedImageBase64` comes back as a `data:image/jpeg;base64,` URL. Renders used: 1 of 3. Not tested: `imageSize` combined with a mask, and non-square sources.
