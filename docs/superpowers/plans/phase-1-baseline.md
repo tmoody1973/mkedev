@@ -32,3 +32,18 @@ Failures below exist before any Phase 1 change. They are baseline, not ours. Not
 - `src/lib/mapbox/mapbox-tools.ts:133,183,247` no-explicit-any
 
 The other 68 are warnings (unused vars, unused eslint-disable directives).
+
+## Result (2026-12-09, end of Phase 1 tasks)
+
+Measured from `apps/web` on branch `refresh/phase-1-models`. Note: `pnpm typecheck` was run in `apps/web` only (the baseline ran it from the root, which also covers `apps/agents`).
+
+| Command | Baseline | Now |
+|---|---|---|
+| typecheck | PASS, 0 errors | PASS, exit 0, 0 errors |
+| test:run | FAIL: 115 of 117 tests passed, 6 suites did not load (7 files failed) | PASS, exit 0: 22 of 22 files, 185 of 185 tests |
+| lint | FAIL: 25 errors, 68 warnings | FAIL, exit 1: 25 errors, 67 warnings (lint was left out of scope and out of CI) |
+| build | PASS | PASS, exit 0, 4 static pages |
+
+Live checks done so far, all against the development backend: chat on Neon answered from the command line; Nano Banana 3 produced images; site analysis answered on Neon; two read-only background calls succeeded.
+
+Checks NOT yet done: document analysis with a real PDF; the wrong-key message on screen; anything in a browser; the CI workflow running on GitHub; production.
