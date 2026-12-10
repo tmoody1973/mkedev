@@ -10,6 +10,8 @@
 
 import { v } from "convex/values";
 import { action, internalAction } from "../_generated/server";
+import { geminiHeaders, getGeminiApiKey } from "../lib/geminiClient";
+import { MODELS } from "../lib/models";
 // import { internal } from "../_generated/api";
 
 // =============================================================================
@@ -51,17 +53,6 @@ interface GeminiFileListResult {
 // =============================================================================
 
 /**
- * Get the Gemini API key from environment.
- */
-function getGeminiApiKey(): string {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY environment variable is not set");
-  }
-  return apiKey;
-}
-
-/**
  * Get the base URL for Gemini File API.
  */
 function getGeminiFileApiUrl(): string {
@@ -73,14 +64,12 @@ function getGeminiFileApiUrl(): string {
  */
 async function listGeminiFiles(): Promise<GeminiFileListResult> {
   const apiKey = getGeminiApiKey();
-  const url = `${getGeminiFileApiUrl()}?key=${apiKey}`;
+  const url = getGeminiFileApiUrl();
 
   try {
     const response = await fetch(url, {
       method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers: geminiHeaders(apiKey),
     });
 
     if (!response.ok) {
@@ -113,14 +102,12 @@ async function getGeminiFile(
   fileName: string
 ): Promise<GeminiFileUploadResult> {
   const apiKey = getGeminiApiKey();
-  const url = `${getGeminiFileApiUrl()}/${fileName}?key=${apiKey}`;
+  const url = `${getGeminiFileApiUrl()}/${fileName}`;
 
   try {
     const response = await fetch(url, {
       method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers: geminiHeaders(apiKey),
     });
 
     if (!response.ok) {
@@ -154,11 +141,12 @@ async function deleteGeminiFile(fileName: string): Promise<{
   error?: string;
 }> {
   const apiKey = getGeminiApiKey();
-  const url = `${getGeminiFileApiUrl()}/${fileName}?key=${apiKey}`;
+  const url = `${getGeminiFileApiUrl()}/${fileName}`;
 
   try {
     const response = await fetch(url, {
       method: "DELETE",
+      headers: geminiHeaders(apiKey),
     });
 
     if (!response.ok) {
@@ -265,11 +253,12 @@ export const uploadPdfFromBase64 = action({
 
       // Start resumable upload session
       const initResponse = await fetch(
-        `https://generativelanguage.googleapis.com/upload/v1beta/files?key=${apiKey}`,
+        `https://generativelanguage.googleapis.com/upload/v1beta/files`,
         {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
             "X-Goog-Upload-Protocol": "resumable",
             "X-Goog-Upload-Command": "start",
             "X-Goog-Upload-Header-Content-Length": binaryContent.length.toString(),
@@ -429,16 +418,14 @@ export const queryWithFile = action({
     error?: string;
   }> => {
     const apiKey = getGeminiApiKey();
-    const modelId = args.modelId ?? "gemini-2.0-flash";
+    const modelId = args.modelId ?? MODELS.bulk.primary.id;
 
     try {
       const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${apiKey}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent`,
         {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
+          headers: geminiHeaders(apiKey),
           body: JSON.stringify({
             contents: [
               {
@@ -508,7 +495,7 @@ export const queryWithMultipleFiles = action({
     error?: string;
   }> => {
     const apiKey = getGeminiApiKey();
-    const modelId = args.modelId ?? "gemini-2.0-flash";
+    const modelId = args.modelId ?? MODELS.bulk.primary.id;
 
     try {
       // Build parts array with all files and the query
@@ -529,12 +516,10 @@ export const queryWithMultipleFiles = action({
       parts.push({ text: args.query });
 
       const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${apiKey}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent`,
         {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
+          headers: geminiHeaders(apiKey),
           body: JSON.stringify({
             contents: [{ parts }],
             generationConfig: {

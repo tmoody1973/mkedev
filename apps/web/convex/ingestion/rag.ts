@@ -8,13 +8,15 @@
 import { v } from "convex/values";
 import { action } from "../_generated/server";
 import { api } from "../_generated/api";
+import { geminiHeaders, getGeminiApiKey } from "../lib/geminiClient";
+import { MODELS } from "../lib/models";
 import type { GroundedResponse, RAGResult, Citation } from "./types";
 
 // =============================================================================
 // Configuration
 // =============================================================================
 
-const DEFAULT_MODEL = "gemini-3-flash-preview";
+const DEFAULT_MODEL = MODELS.bulk.primary.id;
 const DEFAULT_TEMPERATURE = 0.3;
 const DEFAULT_MAX_OUTPUT_TOKENS = 2048;
 
@@ -158,17 +160,6 @@ const GENERAL_SYSTEM_PROMPT = `You are a helpful assistant for Milwaukee civic p
 // =============================================================================
 // Helpers
 // =============================================================================
-
-/**
- * Get Gemini API key from environment.
- */
-function getGeminiApiKey(): string {
-  const apiKey = process.env.GEMINI_API_KEY ?? process.env.GOOGLE_GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY environment variable is not set");
-  }
-  return apiKey;
-}
 
 /**
  * Extract citations from Gemini response text.
@@ -355,12 +346,10 @@ export const queryDocuments = action({
 
       // Make API request
       const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${apiKey}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent`,
         {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
+          headers: geminiHeaders(apiKey),
           body: JSON.stringify({
             contents: [{ parts }],
             generationConfig: {

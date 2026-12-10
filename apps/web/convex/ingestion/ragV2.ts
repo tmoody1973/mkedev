@@ -13,6 +13,8 @@
 import { v } from "convex/values";
 import { action } from "../_generated/server";
 import { api } from "../_generated/api";
+import { geminiHeaders, getGeminiApiKey } from "../lib/geminiClient";
+import { MODELS } from "../lib/models";
 import type { GroundedResponse, RAGResult, Citation } from "./types";
 
 // =============================================================================
@@ -21,8 +23,8 @@ import type { GroundedResponse, RAGResult, Citation } from "./types";
 
 // Note: File Search only works with gemini-3 models
 // gemini-2.5-flash returns 403 permission denied for File Search Stores
-const PRIMARY_MODEL = "gemini-3-flash-preview";
-const FALLBACK_MODEL = "gemini-3-flash-preview"; // Same model, no fallback for File Search
+const PRIMARY_MODEL = MODELS.bulk.primary.id;
+const FALLBACK_MODEL = MODELS.bulk.fallback.id; // Unused by callGeminiWithFallback: fallback doesn't help for File Search
 const DEFAULT_TEMPERATURE = 0.3;
 const DEFAULT_MAX_OUTPUT_TOKENS = 2048;
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
@@ -51,10 +53,10 @@ async function callGeminiWithFallback(
         const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_MS);
 
         const response = await fetch(
-          `${GEMINI_API_BASE}/models/${model}:generateContent?key=${apiKey}`,
+          `${GEMINI_API_BASE}/models/${model}:generateContent`,
           {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: geminiHeaders(apiKey),
             body: JSON.stringify(requestBody),
             signal: controller.signal,
           }
@@ -142,14 +144,6 @@ Answer questions based on the official documents provided. Be accurate and note 
 // =============================================================================
 // Helpers
 // =============================================================================
-
-function getGeminiApiKey(): string {
-  const apiKey = process.env.GEMINI_API_KEY ?? process.env.GOOGLE_GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY environment variable is not set");
-  }
-  return apiKey;
-}
 
 /**
  * Detect specific zoning subchapter from chunk text content.
@@ -825,10 +819,10 @@ export const debugRawResponse = action({
     console.log("[Debug] Request body:", JSON.stringify(requestBody, null, 2));
 
     const response: Response = await fetch(
-      `${GEMINI_API_BASE}/models/${PRIMARY_MODEL}:generateContent?key=${apiKey}`,
+      `${GEMINI_API_BASE}/models/${PRIMARY_MODEL}:generateContent`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: geminiHeaders(apiKey),
         body: JSON.stringify(requestBody),
       }
     );

@@ -25,11 +25,11 @@ config({ path: path.resolve(process.cwd(), ".env.local") });
 // Configuration
 // =============================================================================
 
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GOOGLE_GEMINI_API_KEY;
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const CONVEX_URL = process.env.NEXT_PUBLIC_CONVEX_URL;
 
 if (!GEMINI_API_KEY) {
-  console.error("Error: GEMINI_API_KEY or GOOGLE_GEMINI_API_KEY environment variable is required");
+  console.error("Error: GEMINI_API_KEY environment variable is required");
   process.exit(1);
 }
 

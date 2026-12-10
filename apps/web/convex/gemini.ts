@@ -6,6 +6,7 @@
  */
 
 import { action } from './_generated/server'
+import { getGeminiApiKey } from './lib/geminiClient'
 
 // ============================================================================
 // Types
@@ -37,13 +38,7 @@ interface GeminiCredentials {
 export const getCredentials = action({
   args: {},
   handler: async (): Promise<GeminiCredentials> => {
-    const apiKey = process.env.GOOGLE_GEMINI_API_KEY
-
-    if (!apiKey) {
-      throw new Error(
-        'GOOGLE_GEMINI_API_KEY not configured. Add it to Convex environment variables.'
-      )
-    }
+    const apiKey = getGeminiApiKey()
 
     // TODO: Add user authentication check here for production
     // const identity = await ctx.auth.getUserIdentity()

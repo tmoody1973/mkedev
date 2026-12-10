@@ -59,7 +59,7 @@ const INCENTIVE_DOCUMENTS = [
 ];
 
 function getApiKey(): string {
-  const apiKey = process.env.GEMINI_API_KEY ?? process.env.GOOGLE_GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     console.error("Error: GEMINI_API_KEY environment variable is not set");
     process.exit(1);
