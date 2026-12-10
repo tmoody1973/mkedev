@@ -118,3 +118,30 @@ it('logs one failed line when out of credit, with no key in it', async () => {
   expect(line).toContain('out_of_credit')
   expect(line).not.toContain('test-key')
 })
+
+const imageOnly = (json: { candidates?: Array<{ content?: { parts?: Array<{ inlineData?: unknown }> } }> }): boolean =>
+  (json.candidates?.[0]?.content?.parts ?? []).some((p) => p.inlineData !== undefined)
+const textReply = (text: string, finishReason: string): Response =>
+  new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] }, finishReason }] }), { status: 200 })
+
+it('an image refusal with text parts is blocked and moves to the fallback without retrying', async () => {
+  const f = fakeFetch([textReply("I can't edit that", 'IMAGE_SAFETY'), textReply("I can't edit that", 'IMAGE_SAFETY')])
+  await expect(callGemini({ pair: MODELS.image, body, accept: imageOnly, fetchImpl: f.fetch, sleep }))
+    .rejects.toMatchObject({ failure: { kind: 'blocked' } })
+  expect(f.calls).toHaveLength(2)
+})
+it('a text-only reply that fails accept keeps its finishReason and text in the failure', async () => {
+  const mk = (): Response => textReply('no picture here', 'STOP')
+  const f = fakeFetch([mk(), mk(), mk(), mk(), mk(), mk()])
+  const e = await callGemini({ pair: MODELS.image, body, accept: imageOnly, fetchImpl: f.fetch, sleep }).catch((x: unknown) => x)
+  expect(e).toBeInstanceOf(GeminiCallError)
+  const detail = (e as GeminiCallError).failure.detail
+  expect(detail).toContain('STOP')
+  expect(detail).toContain('no picture here')
+  expect(f.calls).toHaveLength(6)
+  const line = String(errorSpy.mock.calls[0][0])
+  expect(line).toContain('empty:STOP')
+  expect(line).not.toContain('test-key')
+  expect(line).not.toContain('"contents"')
+  expect(line).not.toContain('no picture here')
+})

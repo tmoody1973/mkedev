@@ -39,3 +39,13 @@ it('a thrown fetch is a network failure', () => {
 it('blocked content has its own message', () => {
   expect(blockedFailure('SAFETY')).toMatchObject({ kind: 'blocked', tryFallback: true, userMessage: GEMINI_USER_MESSAGES.blocked })
 })
+it('a 429 quota message that mentions billing is a rate limit, not out of credit', () => {
+  const f = classifyGeminiHttpError(429, body(429, 'You exceeded your current quota, please check your plan and billing details.'))
+  expect(f).toMatchObject({ kind: 'rate_limited', retryable: true })
+})
+it('redacts key-shaped strings from detail', () => {
+  const fakeKey = 'AIza' + 'x'.repeat(35)
+  const f = classifyGeminiHttpError(403, body(403, `Consumer 'api_key:${fakeKey}' has been suspended`))
+  expect(f.detail).not.toContain('AIza')
+  expect(f.detail).toContain('[key]')
+})

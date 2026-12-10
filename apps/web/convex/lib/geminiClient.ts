@@ -70,7 +70,13 @@ export interface GeminiCallOptions {
   sleep?: (ms: number) => Promise<void> // tests
 }
 
-const BLOCKING_FINISH_REASONS: readonly string[] = ['SAFETY', 'RECITATION', 'BLOCKED']
+// Refusal-type finishReason values from the Gemini API reference. Not STOP, MAX_TOKENS, OTHER, etc.
+const BLOCKING_FINISH_REASONS: readonly string[] = [
+  'SAFETY', 'RECITATION', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII',
+  'IMAGE_SAFETY', 'IMAGE_PROHIBITED_CONTENT', 'IMAGE_RECITATION',
+  'ESCALATION', 'PUP_LIMITED_DISABLED',
+]
+const EMPTY_TEXT_CHARS = 200
 
 const defaultSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -94,11 +100,11 @@ function buildBody(
   }
 }
 
-function blockedReason(json: GeminiResponseJson): string | null {
+function blockedReason(json: GeminiResponseJson, accepted: boolean): string | null {
   if (json.promptFeedback?.blockReason) return json.promptFeedback.blockReason
   const candidate = json.candidates?.[0]
   const noParts = (candidate?.content?.parts?.length ?? 0) === 0
-  if (candidate?.finishReason && noParts && BLOCKING_FINISH_REASONS.includes(candidate.finishReason)) {
+  if (candidate?.finishReason && (noParts || !accepted) && BLOCKING_FINISH_REASONS.includes(candidate.finishReason)) {
     return candidate.finishReason
   }
   return null
@@ -152,21 +158,25 @@ export async function callGemini(
       }
 
       if (json !== null) {
-        const reason = blockedReason(json)
+        const accepted = accept(json)
+        const reason = blockedReason(json, accepted)
         if (reason !== null) {
           last = blockedFailure(reason)
           step('blocked')
           break // a blocked prompt will not change on retry; try the other model
         }
-        if (accept(json)) {
+        if (accepted) {
           step('ok')
           if (model !== opts.pair.primary || attempt > 1) {
             console.error(`[gemini] ok via ${model.id} after ${trail.join(' ')}`)
           }
           return { json, modelUsed: model }
         }
-        last = classifyGeminiHttpError(status ?? 200, 'empty reply')
-        step(last.kind)
+        const finish = json.candidates?.[0]?.finishReason
+        const replyText = (json.candidates?.[0]?.content?.parts ?? [])
+          .map((p) => p.text ?? '').join('').slice(0, EMPTY_TEXT_CHARS)
+        last = classifyGeminiHttpError(status ?? 200, `empty reply finishReason=${finish ?? 'none'} text=${replyText}`)
+        step(`empty:${finish ?? 'none'}`)
       } else {
         step(last.kind)
         if (!last.retryable) {
