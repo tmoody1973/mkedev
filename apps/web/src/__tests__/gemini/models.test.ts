@@ -3,7 +3,7 @@ import { MODELS, clampThinking } from '../../../convex/lib/models'
 
 describe('MODELS', () => {
   it('uses Neon for reasoning and Nano Banana 3 for images', () => {
-    expect(MODELS.reasoning.primary.id).toBe('deliberately-wrong')
+    expect(MODELS.reasoning.primary.id).toBe('gemini-4-neon')
     expect(MODELS.image.primary.id).toBe('gemini-nano-banana-3')
   })
   it('names no retired model anywhere', () => {
