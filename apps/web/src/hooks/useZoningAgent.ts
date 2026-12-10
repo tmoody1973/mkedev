@@ -930,6 +930,8 @@ export function useZoningAgent(): UseZoningAgentReturn {
           currentIndex = endIndex;
         }, 30); // 30ms between ticks for smooth streaming
       } catch (err) {
+        // Keep the real cause: the bubble only shows a plain sentence.
+        console.error('[useZoningAgent] chat failed:', err);
         const errorMessage = aiErrorMessage(err);
         setError(errorMessage);
 
