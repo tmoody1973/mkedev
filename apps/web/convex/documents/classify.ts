@@ -13,6 +13,7 @@ import { action } from "../_generated/server";
 import { api } from "../_generated/api";
 import { internal } from "../_generated/api";
 import { MODELS } from "../lib/models";
+import { coerceStringFields } from "./classifyFields";
 import { GEMINI_USER_MESSAGES } from "../lib/geminiErrors";
 import {
   callGemini,
@@ -230,94 +231,114 @@ export const classifyDocument = action({
       throw toConvexError(error);
     }
 
-    // 5. Parse and validate JSON response (accept() already proved it parses)
-    const classification: {
+    let classificationResult: {
       type: DocumentType;
       confidence: number;
       summary: string;
       extractedData: {
-        projectAddress?: string | null;
-        proposedUse?: string | null;
-        buildingHeight?: string | null;
-        stories?: number | null;
-        unitCount?: number | null;
-        squareFootage?: number | null;
-        parkingSpaces?: number | null;
-        lotSize?: string | null;
+        projectAddress?: string;
+        proposedUse?: string;
+        buildingHeight?: string;
+        stories?: number;
+        unitCount?: number;
+        squareFootage?: number;
+        parkingSpaces?: number;
+        lotSize?: string;
       };
-    } = JSON.parse(responseText);
+    };
+    try {
+      // 5. Parse and validate JSON response (accept() already proved it parses)
+      const classification: {
+        type: DocumentType;
+        confidence: number;
+        summary: string;
+        extractedData: {
+          projectAddress?: string | null;
+          proposedUse?: string | null;
+          buildingHeight?: string | null;
+          stories?: number | null;
+          unitCount?: number | null;
+          squareFootage?: number | null;
+          parkingSpaces?: number | null;
+          lotSize?: string | null;
+        };
+      } = JSON.parse(responseText);
 
 
-    // Validate document type
-    if (!DOCUMENT_TYPES.includes(classification.type)) {
-      classification.type = "unknown";
-    }
-
-    // Clamp confidence to 0-1
-    classification.confidence = Math.max(
-      0,
-      Math.min(1, classification.confidence ?? 0.5)
-    );
-
-    // Ensure summary exists
-    if (!classification.summary) {
-      classification.summary = "Document classification completed.";
-    }
-
-    // Ensure extractedData exists
-    if (!classification.extractedData) {
-      classification.extractedData = {};
-    }
-
-    // Helper: parse a numeric value from a possibly string field
-    const parseNumeric = (val: unknown): number | undefined => {
-      if (val == null) return undefined;
-      if (typeof val === "number") return val;
-      if (typeof val === "string") {
-        const num = parseFloat(val.replace(/[^0-9.]/g, ""));
-        return isNaN(num) ? undefined : num;
+      // Validate document type
+      if (!DOCUMENT_TYPES.includes(classification.type)) {
+        classification.type = "unknown";
       }
-      return undefined;
-    };
 
-    // Normalize null values to undefined for Convex compatibility
-    // Numeric fields are parsed from strings (Gemini may return "2,900 SF")
-    const extractedData = {
-      projectAddress:
-        classification.extractedData.projectAddress ?? undefined,
-      proposedUse:
-        classification.extractedData.proposedUse ?? undefined,
-      buildingHeight:
-        classification.extractedData.buildingHeight ?? undefined,
-      stories: parseNumeric(classification.extractedData.stories),
-      unitCount: parseNumeric(classification.extractedData.unitCount),
-      squareFootage: parseNumeric(classification.extractedData.squareFootage),
-      parkingSpaces: parseNumeric(classification.extractedData.parkingSpaces),
-      lotSize: classification.extractedData.lotSize ?? undefined,
-    };
+      // Clamp confidence to 0-1
+      classification.confidence = Math.max(
+        0,
+        Math.min(1, classification.confidence ?? 0.5)
+      );
 
-    const classificationResult = {
-      type: classification.type,
-      confidence: classification.confidence,
-      summary: classification.summary,
-      extractedData,
-    };
+      // Ensure summary exists
+      if (!classification.summary) {
+        classification.summary = "Document classification completed.";
+      }
 
-    console.log(
-      `[classify] Classification complete: type=${classificationResult.type}, confidence=${classificationResult.confidence}`
-    );
+      // Ensure extractedData exists
+      if (!classification.extractedData) {
+        classification.extractedData = {};
+      }
 
-    // 6. Update document with classification and status "classified"
-    await ctx.runMutation(internal.documents.upload.updateStatus, {
-      documentId,
-      status: "classified",
-      classification: classificationResult,
-    });
+      // Helper: parse a numeric value from a possibly string field
+      const parseNumeric = (val: unknown): number | undefined => {
+        if (val == null) return undefined;
+        if (typeof val === "number") return val;
+        if (typeof val === "string") {
+          const num = parseFloat(val.replace(/[^0-9.]/g, ""));
+          return isNaN(num) ? undefined : num;
+        }
+        return undefined;
+      };
+
+      // Normalize null values to undefined for Convex compatibility
+      // Numeric fields are parsed from strings (Gemini may return "2,900 SF")
+      const strings = coerceStringFields(classification.extractedData);
+      const extractedData = {
+        ...strings,
+        stories: parseNumeric(classification.extractedData.stories),
+        unitCount: parseNumeric(classification.extractedData.unitCount),
+        squareFootage: parseNumeric(classification.extractedData.squareFootage),
+        parkingSpaces: parseNumeric(classification.extractedData.parkingSpaces),
+      };
+
+      classificationResult = {
+        type: classification.type,
+        confidence: classification.confidence,
+        summary: classification.summary,
+        extractedData,
+      };
+
+      console.log(
+        `[classify] Classification complete: type=${classificationResult.type}, confidence=${classificationResult.confidence}`
+      );
+
+      // 6. Update document with classification and status "classified"
+      await ctx.runMutation(internal.documents.upload.updateStatus, {
+        documentId,
+        status: "classified",
+        classification: classificationResult,
+      });
+    } catch (err) {
+      console.error("[classify] post-processing failed:", err);
+      await ctx.runMutation(internal.documents.upload.updateStatus, {
+        documentId,
+        status: "error",
+        errorMessage: GEMINI_USER_MESSAGES.unknown,
+      });
+      throw toConvexError(err);
+    }
 
     // 7. Auto-trigger enrichment if an address was found (Task 3.3)
-    if (extractedData.projectAddress) {
+    if (classificationResult.extractedData.projectAddress) {
       console.log(
-        `[classify] Address found: "${extractedData.projectAddress}", auto-triggering enrichment`
+        `[classify] Address found: "${classificationResult.extractedData.projectAddress}", auto-triggering enrichment`
       );
       try {
         await ctx.runAction(
