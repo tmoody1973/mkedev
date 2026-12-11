@@ -79,7 +79,9 @@ describe('visualizerStore', () => {
 
   it('does not persist captures', () => {
     useVisualizerStore.getState().addScreenshot('data:image/jpeg;base64,AAA', {})
-    expect(localStorage.getItem('mkedev-visualizer') ?? '').not.toContain('AAA')
+    const stored = localStorage.getItem('mkedev-visualizer')
+    expect(stored).not.toBeNull() // proves the persist middleware wrote to the stub
+    expect(stored).not.toContain('AAA')
   })
 
   it('addScreenshot returns the new id', () => {
@@ -98,13 +100,24 @@ describe('visualizerStore', () => {
     expect(useVisualizerStore.getState().pendingMapCenter).toBeNull()
   })
 
-  it('openVisualizer keeps edit mode when a source image is set, else capture', () => {
-    useVisualizerStore.getState().openVisualizer()
-    expect(useVisualizerStore.getState().mode).toBe('capture')
-    useVisualizerStore.getState().setSourceImage('img')
+  it('openVisualizer() opens in capture mode even with a leftover source image', () => {
+    useVisualizerStore.getState().setSourceImage('stale')
     useVisualizerStore.getState().closeVisualizer()
     useVisualizerStore.getState().openVisualizer()
+    expect(useVisualizerStore.getState().isOpen).toBe(true)
+    expect(useVisualizerStore.getState().mode).toBe('capture')
+  })
+
+  it("openVisualizer('edit') opens in edit mode when a source image is set", () => {
+    useVisualizerStore.getState().setSourceImage('img')
+    useVisualizerStore.getState().closeVisualizer()
+    useVisualizerStore.getState().openVisualizer('edit')
     expect(useVisualizerStore.getState().mode).toBe('edit')
+  })
+
+  it("openVisualizer('edit') falls back to capture when there is no source image", () => {
+    useVisualizerStore.getState().openVisualizer('edit')
+    expect(useVisualizerStore.getState().mode).toBe('capture')
   })
 
   it('selectScreenshot sets zoning category from the capture', () => {

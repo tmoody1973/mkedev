@@ -163,7 +163,7 @@ export interface VisualizerState {
   analysisError: string | null;
 
   // Actions
-  openVisualizer: () => void;
+  openVisualizer: (mode?: 'capture' | 'edit') => void;
   closeVisualizer: () => void;
   setMode: (mode: VisualizerMode) => void;
 
@@ -285,9 +285,11 @@ export const useVisualizerStore = create<VisualizerState>()(
       ...initialState,
 
       // Modal actions
-      openVisualizer: () => set((state) => ({
+      // Always 'capture' unless the caller asks for 'edit' AND a source image is set.
+      // The mode is never inferred from leftover state (Escape closes without reset()).
+      openVisualizer: (mode) => set((state) => ({
         isOpen: true,
-        mode: state.sourceImage ? 'edit' : 'capture',
+        mode: mode === 'edit' && state.sourceImage ? 'edit' : 'capture',
       })),
       closeVisualizer: () => set({ isOpen: false, mode: 'idle' }),
       setMode: (mode) => set({ mode }),

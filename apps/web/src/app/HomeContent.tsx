@@ -449,7 +449,7 @@ export default function HomeContent() {
     }
 
     // Open the visualizer - it will be in edit mode since we set a source image
-    openVisualizer()
+    openVisualizer('edit')
   }, [captureMapScreenshot, setSourceImage, setZoningContext, openVisualizer])
 
   const handleSidebarToggle = useCallback(() => {
