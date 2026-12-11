@@ -21,3 +21,33 @@ Dated entries. Each answers three questions: what did we expect, what happened, 
 **What happened.** It rejected one setting (max output tokens). The backup image model made the picture instead, so the screen looked fine. We only noticed because the shared caller now logs when it falls back.
 
 **What we now believe.** "A picture came back" is not proof the intended model made it. Read which model answered.
+
+## 2026-12-10: The test backend was the live one
+
+**What we expected.** The backend labelled "dev" was a private test copy, so sending work-in-progress code to it was harmless.
+
+**What happened.** The live site turned out to be pointed at that same copy. There was no second one. Every casual save during Phase 1 had been a release to real visitors. Nothing broke, by luck.
+
+**What we now believe.**
+- A label is not evidence. Check what the live site actually talks to.
+- Until there is a real test copy, a backend change is a release: ask first, and only add, never change.
+
+## 2026-12-10: Review earned its keep on the paths that spend money
+
+**What we expected.** With the tests written first and passing, a second reader for each task would mostly find polish.
+
+**What happened.** Five of the first nine tasks went back for fixes, and every one was a real fault that the passing tests had missed. A cut-off model reply would have shown broken text on the zoning card. Street View could have shown and saved the wrong place. Pictures from an old run could have landed in a new run's tiles and unlocked a second paid batch. A zoning verdict could have stayed on screen against a different picture. One of the five was caused by Claude's own instruction, not the builder's code.
+
+**What we now believe.**
+- Tests prove what you thought to ask. A second reader finds what you did not think of, and the gaps cluster around things that arrive late: a slow reply, a closed window, a second click.
+- Anything that costs money per click deserves the question "what if this answer arrives after the person has moved on?" before it ships.
+
+## 2026-12-10: The plan's zoning card would never have appeared
+
+**What we expected.** The approved plan's "does this fit the zoning?" card would show for any parcel with a zoning district.
+
+**What happened.** Tarik asked how a developer or homeowner would really use the visualizer. Following that question through the code showed that only the district's short name ever reached it. The height and setback numbers the card compares against were never fetched, so the card would have stayed hidden forever, and the tests would still have passed.
+
+**What we now believe.**
+- A plan can be correct task by task and still miss that an input never arrives. Walking one real person's path end to end finds that; a task list does not.
+- The image model is an illustrator, not a surveyor. Pictures come from it. Numbers have to come from somewhere that can be checked.
