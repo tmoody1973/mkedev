@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { resolveCaptureLocation, streetViewCaptureDetails } from '@/lib/visualizer/streetViewLocation'
+import { resolveCaptureLocation, streetViewCaptureDetails, isSameSite } from '@/lib/visualizer/streetViewLocation'
 
 const pano = { lat: 43.1, lng: -87.1 }
 const geo = { lat: 43.2, lng: -87.2 }
@@ -35,5 +35,19 @@ describe('streetViewCaptureDetails', () => {
       coordinates: undefined,
       sourceType: 'street_view',
     })
+  })
+})
+
+describe('isSameSite', () => {
+  const start = { lat: 43.0409, lng: -87.9074 }
+  it('is true a few metres along the street', () => {
+    expect(isSameSite(start, [-87.9076, 43.0410])).toBe(true)
+  })
+  it('is false a couple of blocks away', () => {
+    expect(isSameSite(start, [-87.9074, 43.0435])).toBe(false)
+  })
+  it('is true when either point is unknown, since nothing shows the camera moved', () => {
+    expect(isSameSite(null, [-87.9, 43.04])).toBe(true)
+    expect(isSameSite(start, undefined)).toBe(true)
   })
 })

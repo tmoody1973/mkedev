@@ -637,6 +637,7 @@ export const queryWithFileSearch = action({
       console.log("RAG full candidate:", JSON.stringify(candidate, null, 2).substring(0, 2000));
 
       let citations = extractCitationsFromGrounding(groundingMetadata);
+      const grounded = citations.length > 0; // recorded before the stand-in citations below are added
       const confidence = calculateConfidenceFromGrounding(groundingMetadata);
 
       // If no grounding citations, create fallback citations from the category
@@ -659,6 +660,7 @@ export const queryWithFileSearch = action({
       const groundedResponse: GroundedResponse = {
         answer: responseText,
         citations,
+        grounded,
         confidence,
         sourceIds: storeNames, // Store names used
         processingTimeMs,

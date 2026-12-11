@@ -168,6 +168,8 @@ export interface VisualizerState {
   // District standards looked up from the zoning code
   zoningSources: string[];
   isLoadingStandards: boolean;
+  /** The last district lookup failed (as opposed to finding nothing). */
+  standardsLookupFailed: boolean;
 
   // Analyze mode state
   analyzeMode: boolean;
@@ -199,6 +201,7 @@ export interface VisualizerState {
   setZoningContext: (zoning: ZoningContext | null) => void;
   applyDistrictStandards: (code: string, standards: DistrictStandardsView, sources: string[]) => void;
   setIsLoadingStandards: (b: boolean) => void;
+  setStandardsLookupFailed: (b: boolean) => void;
 
   // Canvas actions
   setActiveTool: (tool: ToolType) => void;
@@ -294,6 +297,7 @@ const initialState = {
   pendingMapCenter: null as [number, number] | null,
   zoningSources: [] as string[],
   isLoadingStandards: false,
+  standardsLookupFailed: false,
   analyzeMode: false,
   analysisResult: null as SiteAnalysisResult | null,
   isAnalyzing: false,
@@ -366,6 +370,7 @@ export const useVisualizerStore = create<VisualizerState>()(
         };
       }),
       setIsLoadingStandards: (b) => set({ isLoadingStandards: b }),
+      setStandardsLookupFailed: (b) => set({ standardsLookupFailed: b }),
 
       // Canvas actions
       setActiveTool: (tool) => set({ activeTool: tool }),

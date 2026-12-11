@@ -4,6 +4,7 @@ import {
   buildStandardsQuestion,
   parseStandards,
   shouldRefetch,
+  standardsToKeep,
 } from '@convex/visualization/districtStandards'
 
 describe('normalizeDistrictCode', () => {
@@ -88,5 +89,19 @@ describe('shouldRefetch', () => {
   it('retries an empty row only after 24 hours', () => {
     expect(shouldRefetch({ fetchedAt: now - HOUR }, now)).toBe(false)
     expect(shouldRefetch({ fetchedAt: now - 25 * HOUR }, now)).toBe(true)
+  })
+})
+
+describe('standardsToKeep', () => {
+  const parsed = { maxHeight: 45, setbacks: { front: 0, side: 0, rear: 0 } }
+  it('keeps numbers the documents actually backed', () => {
+    expect(standardsToKeep(parsed, ['Chapter 295 - Commercial Districts'], true)).toEqual({
+      standards: parsed,
+      sources: ['Chapter 295 - Commercial Districts'],
+    })
+  })
+  it('drops numbers and sources when no document backed the answer', () => {
+    expect(standardsToKeep(parsed, ['Chapter 295 - General Provisions'], false)).toEqual({ standards: {}, sources: [] })
+    expect(standardsToKeep(parsed, ['Chapter 295 - General Provisions'], undefined)).toEqual({ standards: {}, sources: [] })
   })
 })
