@@ -72,14 +72,30 @@ describe('classifyEdges', () => {
 })
 
 describe('guessFrontEdges', () => {
-  const lot: Pt[] = [[0, 0], [50, 0], [50, 200], [0, 150]] // edges 50, 200, ~70.7, 150
+  const NARROW: Pt[] = [[0, 0], [40, 0], [40, 120], [0, 120]]
 
-  it('picks the longest edge for an interior lot', () => {
-    expect(guessFrontEdges(lot, false)).toEqual([1])
+  it('picks the narrow street side of a 40x120 interior lot', () => {
+    expect(guessFrontEdges(NARROW, false)).toEqual([0])
   })
 
-  it('picks the longest adjacent pair for a corner lot, longer first', () => {
-    expect(guessFrontEdges(lot, true)).toEqual([1, 2])
+  it('picks a 100 ft edge of a 100x200 interior lot (tie goes to the lowest index)', () => {
+    expect(guessFrontEdges(LOT, false)).toEqual([0])
+  })
+
+  it('skips a clipped corner and takes the shortest main edge', () => {
+    // Edges 100, 195, ~7.07, 95, 200. The 7 ft cut is not main (< 60); the 95 ft edge is the shortest main edge.
+    const clipped: Pt[] = [[0, 0], [100, 0], [100, 195], [95, 200], [0, 200]]
+    expect(guessFrontEdges(clipped, false)).toEqual([3])
+  })
+
+  it('corner lot: the narrow edge first, then its longer main neighbour (tie goes to the following one)', () => {
+    expect(guessFrontEdges(NARROW, true)).toEqual([0, 1])
+  })
+
+  it('walks past a short edge to find the corner neighbour', () => {
+    const lot: Pt[] = [[0, 0], [50, 0], [50, 200], [0, 150]] // edges 50 (not main), 200, ~70.7, 150
+    expect(guessFrontEdges(lot, false)).toEqual([2])
+    expect(guessFrontEdges(lot, true)).toEqual([2, 1])
   })
 })
 

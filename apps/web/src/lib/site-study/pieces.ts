@@ -50,6 +50,7 @@ const BOX_PAD_FT = 1
 const HALF_PLANE_PAD_FT = 1000
 const PODIUM_FLOORS = 2
 const TOWER_FRACTION = 0.6
+const MAIN_EDGE_FRACTION = 0.3
 
 function signedArea(ring: Pt[]): number {
   let sum = 0
@@ -142,18 +143,19 @@ export function classifyEdges(lot: Pt[], frontEdges: number[]): EdgeKind[] {
   return edges.map((e) => (fronts.includes(e.index) ? 'front' : e.index === rear ? 'rear' : 'side'))
 }
 
-// ponytail: longest-edge guess; the user can tap another edge. Replace with nearest-street lookup if guesses are often wrong.
+// ponytail: narrowest-main-edge guess (frontage is usually the narrow side); the panel's Street side button moves it. Replace with a nearest-street lookup if guesses are often wrong.
 export function guessFrontEdges(lot: Pt[], isCornerLot: boolean): number[] {
   if (lot.length < 3) return []
   const len = edgesOf(lot).map((e) => e.length)
-  const n = len.length
-  if (!isCornerLot) return [len.indexOf(Math.max(...len))]
-  let best = 0
-  for (let i = 1; i < n; i++) {
-    if (len[i] + len[(i + 1) % n] > len[best] + len[(best + 1) % n]) best = i
-  }
-  const next = (best + 1) % n
-  return len[best] >= len[next] ? [best, next] : [next, best]
+  const longest = Math.max(...len)
+  // Main edges skip clipped corners and tiny jogs; the longest edge is always main, so this is never empty.
+  const main = len.map((_, i) => i).filter((i) => len[i] >= MAIN_EDGE_FRACTION * longest)
+  const front = main.reduce((best, i) => (len[i] < len[best] ? i : best))
+  if (!isCornerLot) return [front]
+  const k = main.indexOf(front)
+  const prev = main[(k - 1 + main.length) % main.length]
+  const next = main[(k + 1) % main.length]
+  return [front, len[prev] > len[next] ? prev : next]
 }
 
 export function buildableRing(lot: Pt[], setbacks: Setbacks, frontEdges: number[]): Pt[] | null {
