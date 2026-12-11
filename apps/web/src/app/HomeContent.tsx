@@ -81,6 +81,7 @@ interface StreetViewModalState {
   isOpen: boolean
   address: string
   coordinates: { latitude: number; longitude: number } | [number, number] | null
+  coordinatesAreApproximate?: boolean
 }
 
 /**
@@ -163,9 +164,10 @@ export default function HomeContent() {
   // Open Street View modal - handles both coordinate formats
   const openStreetView = useCallback((
     coordinates: { latitude: number; longitude: number } | [number, number],
-    address: string
+    address: string,
+    coordinatesAreApproximate?: boolean
   ) => {
-    setStreetViewModal({ isOpen: true, address, coordinates })
+    setStreetViewModal({ isOpen: true, address, coordinates, coordinatesAreApproximate })
   }, [])
 
   // Close Street View modal
@@ -383,7 +385,6 @@ export default function HomeContent() {
    */
   const handleAddressSelect = useCallback(
     (coordinates: [number, number], address: string) => {
-      console.log('[handleAddressSelect] Called with:', coordinates, address)
 
       // Validate coordinates before flying
       if (!coordinates || !Array.isArray(coordinates) || coordinates.length < 2) {
@@ -402,7 +403,6 @@ export default function HomeContent() {
       // Set marker at the location with address label
       setMarker([lng, lat], address)
       // Fly to the location - use simple flyTo without pitch to avoid Mapbox projection errors
-      console.log('[handleAddressSelect] Flying to:', lng, lat)
       flyTo([lng, lat], 17)
 
       // Send to chat for zoning info
@@ -434,7 +434,8 @@ export default function HomeContent() {
     closeVisualizer()
     openStreetView(
       center ? [center.lng, center.lat] : [-87.9065, 43.0389],
-      _selectedParcel.address
+      _selectedParcel.address,
+      true
     )
   }, [_selectedParcel, map, closeVisualizer, openStreetView])
 
@@ -603,7 +604,6 @@ export default function HomeContent() {
           setMarker([lng, lat], placeName)
           // Fly immediately with smooth animation
           flyTo([lng, lat], 17, { pitch: 45, duration: 1500 })
-          console.log('Geocoded and flying to:', placeName)
         }
       } catch (error) {
         console.error('Quick geocode failed:', error)
@@ -663,11 +663,9 @@ export default function HomeContent() {
    * Flies to the home on the map and asks the agent for full details.
    */
   const handleHomeSelect = useCallback((home: HomeListItem) => {
-    console.log('[handleHomeSelect] Home selected:', home.address, home.coordinates)
 
     // Fly to the selected home
     if (home.coordinates && Array.isArray(home.coordinates)) {
-      console.log('[handleHomeSelect] Flying to:', home.coordinates)
       flyTo(home.coordinates, 17, {
         pitch: 45,
         duration: 2000,
@@ -693,11 +691,9 @@ export default function HomeContent() {
    * Flies to the property and asks agent for details.
    */
   const handleCommercialPropertySelect = useCallback((property: CommercialPropertyListItem) => {
-    console.log('[handleCommercialPropertySelect] Property selected:', property.address, property.coordinates)
 
     // Fly to the selected property
     if (property.coordinates && Array.isArray(property.coordinates)) {
-      console.log('[handleCommercialPropertySelect] Flying to:', property.coordinates)
       flyTo(property.coordinates, 17, {
         pitch: 45,
         duration: 2000,
@@ -723,11 +719,9 @@ export default function HomeContent() {
    * Flies to the site and asks agent for details.
    */
   const handleDevelopmentSiteSelect = useCallback((site: DevelopmentSiteListItem) => {
-    console.log('[handleDevelopmentSiteSelect] Site selected:', site.address, site.coordinates)
 
     // Fly to the selected site
     if (site.coordinates && Array.isArray(site.coordinates)) {
-      console.log('[handleDevelopmentSiteSelect] Flying to:', site.coordinates)
       flyTo(site.coordinates, 17, {
         pitch: 45,
         duration: 2000,
@@ -753,11 +747,9 @@ export default function HomeContent() {
    * Flies to the lot and asks agent for details.
    */
   const handleVacantLotSelect = useCallback((lot: VacantLotListItem) => {
-    console.log('[handleVacantLotSelect] Lot selected:', lot.address, lot.coordinates)
 
     // Fly to the selected lot
     if (lot.coordinates && Array.isArray(lot.coordinates)) {
-      console.log('[handleVacantLotSelect] Flying to:', lot.coordinates)
       flyTo(lot.coordinates, 17, {
         pitch: 45,
         duration: 2000,
@@ -1577,6 +1569,7 @@ export default function HomeContent() {
             onClose={closeStreetView}
             address={streetViewModal.address}
             coordinates={streetViewModal.coordinates}
+            coordinatesAreApproximate={streetViewModal.coordinatesAreApproximate}
           />
         )}
 

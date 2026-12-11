@@ -15,12 +15,15 @@ import { X, Camera, Download, Loader2, Maximize2, Sparkles } from "lucide-react"
 import { cn } from "@/lib/utils";
 import { useVisualizerStore } from "@/stores";
 import { fitImage } from "@/lib/visualizer/fitImage";
+import { resolveCaptureLocation } from "@/lib/visualizer/streetViewLocation";
 
 interface StreetViewModalProps {
   isOpen: boolean;
   onClose: () => void;
   address: string;
   coordinates?: { latitude: number; longitude: number } | [number, number];
+  /** True when `coordinates` is only a rough stand-in (e.g. the map centre), not the parcel's location. */
+  coordinatesAreApproximate?: boolean;
 }
 
 // Street View panorama interface
@@ -100,6 +103,7 @@ export function StreetViewModal({
   onClose,
   address,
   coordinates,
+  coordinatesAreApproximate = false,
 }: StreetViewModalProps) {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -108,6 +112,8 @@ export function StreetViewModal({
   const [isSavingToGallery, setIsSavingToGallery] = useState(false);
   const streetViewRef = useRef<HTMLDivElement>(null);
   const panoramaRef = useRef<StreetViewPanoramaInstance | null>(null);
+  const geocodedRef = useRef<{ lat: number; lng: number } | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const { addScreenshot, selectScreenshot, openVisualizer } = useVisualizerStore();
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
@@ -121,6 +127,17 @@ export function StreetViewModal({
     }
     return { lat: coordinates.latitude, lng: coordinates.longitude };
   }, [coordinates]);
+
+  // Where the picture actually is (panorama, else geocoded point, else real passed coordinates)
+  const getCaptureLocation = useCallback((): [number, number] | undefined => {
+    const pos = panoramaRef.current?.getPosition();
+    return resolveCaptureLocation({
+      panorama: pos ? { lat: pos.lat(), lng: pos.lng() } : null,
+      geocoded: geocodedRef.current,
+      passed: getLatLng(),
+      passedIsApproximate: coordinatesAreApproximate,
+    });
+  }, [getLatLng, coordinatesAreApproximate]);
 
   // Load Google Maps script
   useEffect(() => {
@@ -169,6 +186,10 @@ export function StreetViewModal({
               );
               panoramaRef.current = panorama;
               setIsLoading(false);
+            } else if (coordinatesAreApproximate && address) {
+              // The passed coordinates are only a rough stand-in: never show a different place.
+              setError("No Street View imagery near this address.");
+              setIsLoading(false);
             } else if (fallbackLatLng && latLng !== fallbackLatLng) {
               // Try with fallback coordinates if geocoded location failed
               initPanoramaAtLocation(fallbackLatLng);
@@ -198,6 +219,7 @@ export function StreetViewModal({
                 lat: location.lat(),
                 lng: location.lng(),
               };
+              geocodedRef.current = geocodedLatLng;
               initPanoramaAtLocation(geocodedLatLng);
             } else {
               // Geocoding failed - show error, don't use potentially wrong fallback coordinates
@@ -237,7 +259,7 @@ export function StreetViewModal({
     } else {
       script.addEventListener("load", initStreetView);
     }
-  }, [isOpen, apiKey, getLatLng, address]);
+  }, [isOpen, apiKey, getLatLng, address, coordinatesAreApproximate]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -322,6 +344,7 @@ export function StreetViewModal({
     if (!capturedImageUrl) return;
 
     setIsSavingToGallery(true);
+    setSaveError(null);
 
     try {
       // Fetch the image and convert to base64
@@ -333,12 +356,12 @@ export function StreetViewModal({
       reader.onloadend = async () => {
         try {
           const fitted = await fitImage(reader.result as string);
-          const ll = getLatLng();
+          const location = getCaptureLocation();
 
           // Add to visualizer gallery, select it, and open the editor
           const id = addScreenshot(fitted, {
             address,
-            coordinates: ll ? [ll.lng, ll.lat] : undefined,
+            coordinates: location,
             sourceType: 'street_view',
           });
           selectScreenshot(id);
@@ -348,6 +371,7 @@ export function StreetViewModal({
           openVisualizer('edit');
         } catch (err) {
           console.error("Failed to prepare Street View image:", err);
+          setSaveError(err instanceof Error ? err.message : "That image could not be read. Try a different file.");
         } finally {
           setIsSavingToGallery(false);
         }
@@ -361,7 +385,7 @@ export function StreetViewModal({
       console.error("Failed to save to gallery:", err);
       setIsSavingToGallery(false);
     }
-  }, [capturedImageUrl, address, getLatLng, addScreenshot, selectScreenshot, onClose, openVisualizer]);
+  }, [capturedImageUrl, address, getCaptureLocation, addScreenshot, selectScreenshot, onClose, openVisualizer]);
 
   // Reset state when closed
   useEffect(() => {
@@ -369,7 +393,9 @@ export function StreetViewModal({
       setIsLoading(true);
       setError(null);
       setCapturedImageUrl(null);
+      setSaveError(null);
       panoramaRef.current = null;
+      geocodedRef.current = null;
     }
   }, [isOpen]);
 
@@ -452,10 +478,10 @@ export function StreetViewModal({
                 <p className="text-stone-600 dark:text-stone-400">{error}</p>
                 <button
                   onClick={() => {
-                    const latLng = getLatLng();
-                    if (latLng) {
+                    const location = getCaptureLocation();
+                    if (location) {
                       window.open(
-                        `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${latLng.lat},${latLng.lng}`,
+                        `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${location[1]},${location[0]}`,
                         "_blank"
                       );
                     }
@@ -530,6 +556,11 @@ export function StreetViewModal({
                 </button>
               </div>
             </div>
+            {saveError && (
+              <p role="alert" className="px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400">
+                {saveError}
+              </p>
+            )}
             <img
               src={capturedImageUrl}
               alt={`Street View of ${address}`}
