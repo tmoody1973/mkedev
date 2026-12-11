@@ -677,6 +677,8 @@ export const syncStoresFromGemini = action({
           category = "ordinances";
         } else if (displayName.includes("guide")) {
           category = "guides";
+        } else if (displayName.includes("incentive")) {
+          category = "incentives";
         }
 
         try {

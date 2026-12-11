@@ -346,7 +346,8 @@ function extractCitationsFromGrounding(
         sourceName = "Milwaukee Policy Documents";
       } else {
         sourceId = fileId || `unknown-${i}`;
-        sourceName = "Milwaukee Zoning Code";
+        // Google returns the document's own label as the title; use it rather than guess.
+        sourceName = fileId || "Milwaukee Documents";
       }
 
       // Extract section reference and page hint from text

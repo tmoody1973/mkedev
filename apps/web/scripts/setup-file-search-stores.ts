@@ -17,7 +17,8 @@ import * as path from "path";
 import * as dotenv from "dotenv";
 
 // Load environment variables from .env.local and .env
-dotenv.config({ path: path.resolve(__dirname, "../.env.local") });
+// override: the project key must win over a stale GEMINI_API_KEY exported by the shell.
+dotenv.config({ path: path.resolve(__dirname, "../.env.local"), override: true });
 dotenv.config({ path: path.resolve(__dirname, "../.env") });
 
 // Configuration
@@ -45,62 +46,62 @@ const DOCUMENT_SOURCES: Record<
   "zoning-codes": [
     {
       id: "zoning-ch295-sub1",
-      title: "Milwaukee Zoning Code - Subchapter 1",
+      title: "Milwaukee Zoning Code - Subchapter 1: Introduction",
       path: "data/zoning-code-pdfs/CH295-sub1.pdf",
     },
     {
       id: "zoning-ch295-sub2",
-      title: "Milwaukee Zoning Code - Subchapter 2: Residential",
+      title: "Milwaukee Zoning Code - Subchapter 2: Definitions and Rules of Measurement",
       path: "data/zoning-code-pdfs/CH295-sub2.pdf",
     },
     {
       id: "zoning-ch295-sub3",
-      title: "Milwaukee Zoning Code - Subchapter 3: Commercial",
+      title: "Milwaukee Zoning Code - Subchapter 3: Administration, Enforcement and Appeals",
       path: "data/zoning-code-pdfs/CH295-sub3.pdf",
     },
     {
       id: "zoning-ch295-sub4",
-      title: "Milwaukee Zoning Code - Subchapter 4: Downtown",
+      title: "Milwaukee Zoning Code - Subchapter 4: General Provisions",
       path: "data/zoning-code-pdfs/CH295-sub4.pdf",
     },
     {
       id: "zoning-ch295-sub5",
-      title: "Milwaukee Zoning Code - Subchapter 5: Industrial",
+      title: "Milwaukee Zoning Code - Subchapter 5: Residential Districts",
       path: "data/zoning-code-pdfs/CH295-sub5.pdf",
     },
     {
       id: "zoning-ch295-sub6",
-      title: "Milwaukee Zoning Code - Subchapter 6: Special Purpose",
+      title: "Milwaukee Zoning Code - Subchapter 6: Commercial Districts",
       path: "data/zoning-code-pdfs/CH295-sub6.pdf",
     },
     {
       id: "zoning-ch295-sub7",
-      title: "Milwaukee Zoning Code - Subchapter 7: Overlay Zones",
+      title: "Milwaukee Zoning Code - Subchapter 7: Downtown Districts",
       path: "data/zoning-code-pdfs/CH295-sub7.pdf",
     },
     {
       id: "zoning-ch295-sub8",
-      title: "Milwaukee Zoning Code - Subchapter 8: Site Development",
+      title: "Milwaukee Zoning Code - Subchapter 8: Industrial Districts",
       path: "data/zoning-code-pdfs/CH295-sub8.pdf",
     },
     {
       id: "zoning-ch295-sub9",
-      title: "Milwaukee Zoning Code - Subchapter 9: Parking and Loading",
+      title: "Milwaukee Zoning Code - Subchapter 9: Special Districts",
       path: "data/zoning-code-pdfs/CH295-sub9.pdf",
     },
     {
       id: "zoning-ch295-sub10",
-      title: "Milwaukee Zoning Code - Subchapter 10: Signs",
+      title: "Milwaukee Zoning Code - Subchapter 10: Overlay Zones",
       path: "data/zoning-code-pdfs/CH295-sub10.pdf",
     },
     {
       id: "zoning-ch295-sub11",
-      title: "Milwaukee Zoning Code - Subchapter 11: Administration",
+      title: "Milwaukee Zoning Code - Subchapter 11: Floodplain Overlay Zones",
       path: "data/zoning-code-pdfs/CH295-SUB11.pdf",
     },
     {
       id: "zoning-ch295-table",
-      title: "Milwaukee Zoning Code - Use Tables",
+      title: "Milwaukee Zoning Code - Table of Contents",
       path: "data/zoning-code-pdfs/CH295table.pdf",
     },
   ],
@@ -324,6 +325,27 @@ async function listStores(apiKey: string): Promise<FileSearchStore[]> {
 }
 
 /**
+ * Display names already in a store, so a re-run skips them instead of uploading duplicates.
+ */
+async function listDocumentNames(apiKey: string, storeName: string): Promise<Set<string>> {
+  const names = new Set<string>();
+  let pageToken = "";
+  do {
+    const response = await fetch(
+      `${GEMINI_API_BASE}/${storeName}/documents?pageSize=20${pageToken ? `&pageToken=${pageToken}` : ""}`,
+      { headers: { "x-goog-api-key": apiKey } }
+    );
+    if (!response.ok) {
+      throw new Error(`Failed to list documents in ${storeName}: ${response.status}`);
+    }
+    const result = await response.json();
+    for (const doc of result.documents ?? []) names.add(doc.displayName);
+    pageToken = result.nextPageToken ?? "";
+  } while (pageToken);
+  return names;
+}
+
+/**
  * Get MIME type from file extension.
  */
 function getMimeType(filePath: string): string {
@@ -435,7 +457,7 @@ async function uploadDocumentToStore(
       let operation = uploadResult;
       let attempts = 0;
 
-      while (!operation.done && attempts < 60) {
+      while (!operation.done && attempts < 200) {
         await new Promise(resolve => setTimeout(resolve, 3000));
         const statusResponse = await fetch(
           `${GEMINI_API_BASE}/${operation.name}?key=${apiKey}`
@@ -529,7 +551,14 @@ async function main() {
     let uploaded = 0;
     let errors = 0;
 
+    const alreadyUploaded = await listDocumentNames(apiKey, storeName);
+
     for (const doc of documents) {
+      if (alreadyUploaded.has(doc.title)) {
+        log(`Skipping (already in store): ${doc.title}`);
+        uploaded++;
+        continue;
+      }
       const result = await uploadDocumentToStore(
         apiKey,
         storeName,
