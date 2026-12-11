@@ -94,6 +94,22 @@ describe('fetchParcelRecord', () => {
     warn.mockRestore()
   })
 
+  it('gives up after 15 seconds of silence and returns null', async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const f = vi.fn((_url: string, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+      }),
+    )
+    const pending = fetchParcelRecord('3920714110', f as unknown as typeof fetch)
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(await pending).toBeNull()
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+    vi.useRealTimers()
+  })
+
   it('returns the parsed record on success', async () => {
     const f = vi.fn().mockResolvedValue({
       ok: true,
