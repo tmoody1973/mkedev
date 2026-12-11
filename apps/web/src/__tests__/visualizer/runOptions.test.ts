@@ -1,9 +1,10 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { runOptions } from '@/lib/visualizer/runOptions'
 import type { OptionSlot } from '@/stores/visualizerStore'
 
 describe('runOptions', () => {
   it('reports each slot independently and never rejects', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const slots: Record<number, OptionSlot> = {}
     await runOptions(
       3,
@@ -18,6 +19,8 @@ describe('runOptions', () => {
     expect(slots[0]).toEqual({ status: 'done', image: 'IMG' })
     expect(slots[1].status).toBe('failed')
     expect(slots[2]).toEqual({ status: 'failed', message: 'No image came back. Try again.' })
+    expect(errSpy).toHaveBeenCalled()
+    errSpy.mockRestore()
   })
 
   it('starts all calls before any finishes', async () => {

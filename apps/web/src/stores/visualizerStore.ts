@@ -150,6 +150,7 @@ export interface VisualizerState {
 
   // Render options, refine steps and zoning check
   options: OptionSlot[];
+  optionsRunId: number;
   refineSteps: string[]; // images, oldest first
   zoningCheck: ZoningCheckView | null;
   isCheckingZoning: boolean;
@@ -212,8 +213,9 @@ export interface VisualizerState {
   canRedo: () => boolean;
 
   // Option / refine / zoning-check actions
-  startOptions: (count: number) => void;
-  setOption: (index: number, slot: OptionSlot) => void;
+  startOptions: (count: number) => number;
+  setOption: (index: number, slot: OptionSlot, runId: number) => void;
+  finishOptions: (runId: number) => void;
   chooseOption: (index: number) => void;
   pushRefine: (image: string) => void;
   stepBackRefine: () => void;
@@ -268,6 +270,7 @@ const initialState = {
   screenshots: [] as ScreenshotEntry[],
   visualizations: [] as VisualizationEntry[],
   options: [] as OptionSlot[],
+  optionsRunId: 0,
   refineSteps: [] as string[],
   zoningCheck: null as ZoningCheckView | null,
   isCheckingZoning: false,
@@ -399,16 +402,28 @@ export const useVisualizerStore = create<VisualizerState>()(
       canRedo: () => get().historyIndex < get().history.length - 1,
 
       // Option / refine / zoning-check actions
-      startOptions: (count) => set({
-        options: Array.from({ length: count }, (): OptionSlot => ({ status: 'pending' })),
-        mode: 'generate',
-        refineSteps: [],
-        zoningCheck: null,
-      }),
+      startOptions: (count) => {
+        const runId = get().optionsRunId + 1;
+        set({
+          options: Array.from({ length: count }, (): OptionSlot => ({ status: 'pending' })),
+          optionsRunId: runId,
+          mode: 'generate',
+          refineSteps: [],
+          zoningCheck: null,
+        });
+        return runId;
+      },
 
-      setOption: (index, slot) => set((state) => ({
-        options: state.options.map((o, i) => (i === index ? slot : o)),
-      })),
+      // Results from a run that is no longer current (new run, or reset) are dropped.
+      setOption: (index, slot, runId) => set((state) => (
+        runId !== state.optionsRunId
+          ? state
+          : { options: state.options.map((o, i) => (i === index ? slot : o)) }
+      )),
+
+      finishOptions: (runId) => set((state) => (
+        runId !== state.optionsRunId ? state : { isGenerating: false }
+      )),
 
       chooseOption: (index) => {
         const slot = get().options[index];
@@ -547,6 +562,7 @@ export const useVisualizerStore = create<VisualizerState>()(
       // Keeps in-session captures and renders; closing the visualizer must not erase them.
       reset: () => set((state) => ({
         ...initialState,
+        optionsRunId: state.optionsRunId + 1, // never back to 0: orphans any in-flight run
         screenshots: state.screenshots,
         visualizations: state.visualizations,
         brushSize: state.brushSize,

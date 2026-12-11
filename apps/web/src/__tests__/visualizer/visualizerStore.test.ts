@@ -45,10 +45,44 @@ describe('visualizerStore', () => {
     expect(st.mode).toBe('generate')
   })
 
+  it('startOptions returns increasing run ids', () => {
+    const s = useVisualizerStore.getState()
+    const a = s.startOptions(1)
+    const b = s.startOptions(1)
+    expect(b).toBeGreaterThan(a)
+  })
+
+  it('setOption from a stale run is ignored after a second startOptions', () => {
+    const s = useVisualizerStore.getState()
+    const old = s.startOptions(1)
+    s.startOptions(1)
+    s.setOption(0, { status: 'done', image: 'OLD' }, old)
+    expect(useVisualizerStore.getState().options).toEqual([{ status: 'pending' }])
+  })
+
+  it('setOption from before a reset leaves options empty', () => {
+    const s = useVisualizerStore.getState()
+    const old = s.startOptions(1)
+    s.reset()
+    s.setOption(0, { status: 'done', image: 'OLD' }, old)
+    expect(useVisualizerStore.getState().options).toEqual([])
+  })
+
+  it('finishOptions only unlocks Generate for the current run', () => {
+    const s = useVisualizerStore.getState()
+    const old = s.startOptions(1)
+    const cur = s.startOptions(1)
+    s.setIsGenerating(true)
+    s.finishOptions(old)
+    expect(useVisualizerStore.getState().isGenerating).toBe(true)
+    s.finishOptions(cur)
+    expect(useVisualizerStore.getState().isGenerating).toBe(false)
+  })
+
   it('chooseOption ignores pending and failed slots', () => {
     const s = useVisualizerStore.getState()
-    s.startOptions(2)
-    s.setOption(1, { status: 'failed', message: 'm' })
+    const id = s.startOptions(2)
+    s.setOption(1, { status: 'failed', message: 'm' }, id)
     s.chooseOption(0)
     s.chooseOption(1)
     expect(useVisualizerStore.getState().mode).toBe('generate')
@@ -56,8 +90,8 @@ describe('visualizerStore', () => {
 
   it('choose, refine, step back', () => {
     const s = useVisualizerStore.getState()
-    s.startOptions(1)
-    s.setOption(0, { status: 'done', image: 'A' })
+    const id = s.startOptions(1)
+    s.setOption(0, { status: 'done', image: 'A' }, id)
     s.chooseOption(0)
     s.pushRefine('B')
     expect(useVisualizerStore.getState().generatedImage).toBe('B')
@@ -69,8 +103,8 @@ describe('visualizerStore', () => {
 
   it('a new refine clears the old zoning check', () => {
     const s = useVisualizerStore.getState()
-    s.startOptions(1)
-    s.setOption(0, { status: 'done', image: 'A' })
+    const id = s.startOptions(1)
+    s.setOption(0, { status: 'done', image: 'A' }, id)
     s.chooseOption(0)
     s.setZoningCheck({ estimatedStories: 3, heightFits: 'yes', setbacksFit: 'yes', summary: 's' })
     s.pushRefine('B')

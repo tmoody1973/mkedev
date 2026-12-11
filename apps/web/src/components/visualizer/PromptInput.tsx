@@ -5,7 +5,7 @@ import { Sparkles, Loader2, Search } from 'lucide-react';
 import { useVisualizerStore } from '@/stores';
 import { aiErrorMessage } from '@/lib/aiErrorMessage';
 import { STARTER_PROMPTS } from '@/lib/visualizer/starterPrompts';
-import { runOptions } from '@/lib/visualizer/runOptions';
+import { runGeneration } from '@/lib/visualizer/runGeneration';
 import { IMAGE_LIMITS } from '@/../convex/lib/models';
 import { useAction, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
@@ -19,6 +19,7 @@ function analyzeMask(maskBase64: string): Promise<string> {
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
+     try {
       const canvas = document.createElement('canvas');
       canvas.width = img.width;
       canvas.height = img.height;
@@ -70,6 +71,9 @@ function analyzeMask(maskBase64: string): Promise<string> {
       }
 
       resolve(description);
+     } catch {
+      resolve("the highlighted area");
+     }
     };
     img.onerror = () => {
       resolve("the highlighted area");
@@ -129,6 +133,7 @@ export function PromptInput() {
     sourceType,
     startOptions,
     setOption,
+    finishOptions,
     analyzeMode,
     isAnalyzing,
     setIsAnalyzing,
@@ -166,38 +171,40 @@ export function PromptInput() {
   );
 
   const handleGenerate = useCallback(async () => {
-    if (!prompt.trim() || !sourceImage) return;
+    if (isGenerating || !prompt.trim() || !sourceImage) return;
 
     setIsGenerating(true);
     setGenerationError(null);
-    startOptions(IMAGE_LIMITS.optionsPerRun);
 
-    try {
-      // Analyze the mask once to describe where to edit
-      const maskDescription = maskImage ? await analyzeMask(maskImage) : undefined;
-
-      await runOptions(
-        IMAGE_LIMITS.optionsPerRun,
-        async (variation) => {
-          const result = await generateVisualization({
-            sourceImageBase64: sourceImage,
-            maskImageBase64: maskImage || undefined,
-            prompt: prompt,
-            zoningContext: zoningContext || undefined,
-            address: address || undefined,
-            coordinates: coordinates || undefined,
-            sourceType: sourceType || undefined,
-            maskDescription: maskDescription,
-            variation,
-          });
-          return result.generatedImageBase64;
-        },
-        setOption,
-      );
-    } finally {
-      setIsGenerating(false);
-    }
+    await runGeneration({
+      count: IMAGE_LIMITS.optionsPerRun,
+      describeMask: () => (maskImage ? analyzeMask(maskImage) : Promise.resolve(undefined)),
+      generate: async (variation, maskDescription) => {
+        const result = await generateVisualization({
+          sourceImageBase64: sourceImage,
+          maskImageBase64: maskImage || undefined,
+          prompt: prompt,
+          zoningContext: zoningContext || undefined,
+          address: address || undefined,
+          coordinates: coordinates || undefined,
+          sourceType: sourceType || undefined,
+          maskDescription: maskDescription,
+          variation,
+        });
+        return result.generatedImageBase64;
+      },
+      startOptions,
+      setOption,
+      finishOptions,
+      onPrepareError: (err) => {
+        console.error('Generation error:', err);
+        setGenerationError(aiErrorMessage(err));
+        setMode('edit');
+        setIsGenerating(false);
+      },
+    });
   }, [
+    isGenerating,
     prompt,
     sourceImage,
     maskImage,
@@ -208,8 +215,10 @@ export function PromptInput() {
     generateVisualization,
     setIsGenerating,
     setGenerationError,
+    setMode,
     startOptions,
     setOption,
+    finishOptions,
   ]);
 
   const handleAnalyze = useCallback(async () => {
