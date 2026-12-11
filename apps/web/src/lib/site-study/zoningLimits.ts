@@ -10,17 +10,26 @@ export interface LimitsRow extends Limits {
 }
 
 const RES = 'Table 295-505-2 (CH295-sub5.pdf'
-const RS_RT = `s. 295-505-2, ${RES} pp. 14-15)`
-const RS_COVERAGE = `s. 295-505-2, ${RES} pp. 14-15); s. 295-505-2-i-3, i-4 (CH295-sub5.pdf p. 21)`
+const RS_RT = `s. 295-505-2, ${RES} pp. 14-15); s. 295-505-2-j-5 (CH295-sub5.pdf p. 21)`
+const RS_COVERAGE = `s. 295-505-2, ${RES} pp. 14-15); s. 295-505-2-i-3, i-4, j-5 (CH295-sub5.pdf p. 21)`
 const RM = `s. 295-505-2, ${RES} pp. 16-17)`
 const LB = 's. 295-605-2, Table 295-605-2 (CH295-sub6.pdf p. 16)'
 const C9_FLOOR = 'floor area formula of s. 295-705-4 (CH295-sub7.pdf p. 14)'
-const IND = 's. 295-805-2, Table 295-805-2 (CH295-sub8.pdf p. 12); s. 295-805-4-e (CH295-sub8.pdf p. 15)'
+const IND =
+  's. 295-805-2, Table 295-805-2 (CH295-sub8.pdf p. 12); Table 295-805-4-d (CH295-sub8.pdf pp. 13-14); s. 295-805-4-e (CH295-sub8.pdf p. 15)'
 
 const FRONT_AVG = 'Front setback is the average of nearby buildings (s. 295-505-2-b), not a fixed number.'
 const IND_NOTE =
-  'Setbacks are "none" except next to a residential, institutional, park or non-industrial PD district, where the buffer of table 295-805-4-d applies. ' +
-  'Near those districts, height at the buffer line is the average of adjacent homes, rising 1 ft per 2 ft of extra setback (s. 295-805-4-e).'
+  'Setbacks are "none" except where the site is adjacent to or across a street or alley from a residential, institutional, park or non-industrial PD district; there the buffer of table 295-805-4-d applies. ' +
+  'In that case height at the buffer line is the average of adjacent homes, rising 1 ft per 2 ft of extra setback (s. 295-805-4-e).'
+
+const J5 = 'with an accessory dwelling unit or more than one principal building (s. 295-505-2-j-5)'
+const J5_PLAIN = `Coverage may be raised by up to an additional 15% ${J5}.`
+const J5_TRADE = `Coverage may be raised by up to an additional 15% ${J5}, but only if accessory-structure coverage drops by the same amount.`
+
+function flatCoverageNote(pct: number): string {
+  return `Lot coverage is ${pct}% (interior and corner lots); up to ${pct + 15}% ${J5}, reading the extra 15% as percentage points.`
+}
 
 function sideNote(nw: number, se: number, combined: number): string {
   return `Side setback is ${nw} ft on the north or west side and ${se} ft on the south or east side (${combined} ft combined), so no single number.`
@@ -47,23 +56,23 @@ const draft = { checkedBy: null, checkedOn: null } as const
 export const ZONING_LIMITS: readonly LimitsRow[] = [
   {
     code: 'RS2', source: RS_RT, ...draft,
-    maxHeightFt: 45, maxStoreys: null, maxFar: null, maxCoveragePct: 30,
+    maxHeightFt: 45, maxStoreys: null, maxFar: null, maxCoveragePct: null,
     frontSetbackFt: null, sideSetbackFt: null, rearSetbackFt: 25,
-    note: ['Front setback is the average of nearby buildings or 25 ft, whichever is less.', sideNote(3, 6, 12),
+    note: ['Front setback is the average of nearby buildings or 25 ft, whichever is less.', sideNote(3, 6, 12), flatCoverageNote(30),
       `${RS_RT_STOREYS} 2 storeys (s. 295-505-2-c-3).`, densityNote(null)].join(' '),
   },
   {
     code: 'RS3', source: RS_RT, ...draft,
-    maxHeightFt: 45, maxStoreys: null, maxFar: null, maxCoveragePct: 30,
+    maxHeightFt: 45, maxStoreys: null, maxFar: null, maxCoveragePct: null,
     frontSetbackFt: null, sideSetbackFt: null, rearSetbackFt: 25,
-    note: [FRONT_AVG, sideNote(3, 6, 12), `${RS_RT_STOREYS} 2 storeys (s. 295-505-2-c-3).`, densityNote(null)].join(' '),
+    note: [FRONT_AVG, sideNote(3, 6, 12), flatCoverageNote(30), `${RS_RT_STOREYS} 2 storeys (s. 295-505-2-c-3).`, densityNote(null)].join(' '),
   },
   {
     code: 'RS4', source: RS_COVERAGE, ...draft,
     maxHeightFt: 45, maxStoreys: null, maxFar: null, maxCoveragePct: null,
     frontSetbackFt: null, sideSetbackFt: null, rearSetbackFt: null,
     note: [FRONT_AVG, sideNote(3, 6, 12), rearNote(20, 15),
-      'Lot coverage is 30%, but only 60% of that if the lot is over 1.3 times the blockface average lot size.',
+      'Lot coverage is 30%, but only 60% of that if the lot is over 1.3 times the blockface average lot size.', J5_PLAIN,
       `${RS_RT_STOREYS} 3 storeys.`, densityNote(null)].join(' '),
   },
   {
@@ -71,7 +80,7 @@ export const ZONING_LIMITS: readonly LimitsRow[] = [
     maxHeightFt: 45, maxStoreys: null, maxFar: null, maxCoveragePct: null,
     frontSetbackFt: null, sideSetbackFt: null, rearSetbackFt: null,
     note: [FRONT_AVG, sideNote(3, 6, 12), rearNote(15, 10),
-      'Lot coverage is 30% interior or 40% corner, cut to 60% of that if the lot is over 1.3 times the blockface average lot size.',
+      'Lot coverage is 30% interior or 40% corner, cut to 60% of that if the lot is over 1.3 times the blockface average lot size.', J5_PLAIN,
       `${RS_RT_STOREYS} 3 storeys.`, densityNote(null)].join(' '),
   },
   {
@@ -79,7 +88,7 @@ export const ZONING_LIMITS: readonly LimitsRow[] = [
     maxHeightFt: 45, maxStoreys: null, maxFar: null, maxCoveragePct: null,
     frontSetbackFt: null, sideSetbackFt: null, rearSetbackFt: null,
     note: [FRONT_AVG, sideNote(1.5, 3, 4.5), rearNote(15, 10),
-      'Lot coverage is 60% interior or 70% corner, cut to 60% of that if the lot is over 1.3 times the blockface average lot size.',
+      'Lot coverage is 60% interior or 70% corner, cut to 60% of that if the lot is over 1.3 times the blockface average lot size.', J5_TRADE,
       'A minimum height from table 295-505-2-i applies unless next to a one-storey house.',
       `${RS_RT_STOREYS} 3 storeys.`, densityNote(3600)].join(' '),
   },
@@ -87,14 +96,14 @@ export const ZONING_LIMITS: readonly LimitsRow[] = [
     code: 'RT1', source: RS_RT, ...draft,
     maxHeightFt: 45, maxStoreys: null, maxFar: null, maxCoveragePct: null,
     frontSetbackFt: null, sideSetbackFt: null, rearSetbackFt: null,
-    note: [FRONT_AVG, sideNote(3, 6, 12), rearNote(25, 20), coverageNote(30, 40),
+    note: [FRONT_AVG, sideNote(3, 6, 12), rearNote(25, 20), coverageNote(30, 40), J5_PLAIN,
       `${RS_RT_STOREYS} 2 storeys.`, densityNote(3600)].join(' '),
   },
   {
     code: 'RT2', source: RS_RT, ...draft,
     maxHeightFt: 45, maxStoreys: null, maxFar: null, maxCoveragePct: null,
     frontSetbackFt: null, sideSetbackFt: null, rearSetbackFt: null,
-    note: [FRONT_AVG, sideNote(3, 6, 12), rearNote(25, 20), coverageNote(30, 40),
+    note: [FRONT_AVG, sideNote(3, 6, 12), rearNote(25, 20), coverageNote(30, 40), J5_PLAIN,
       `${RS_RT_STOREYS} 2 storeys.`, densityNote(2400)].join(' '),
   },
   {
@@ -102,7 +111,7 @@ export const ZONING_LIMITS: readonly LimitsRow[] = [
     maxHeightFt: 45, maxStoreys: null, maxFar: null, maxCoveragePct: null,
     frontSetbackFt: null, sideSetbackFt: null, rearSetbackFt: null,
     note: ['Front setback is the average of nearby buildings, and no more than 20 ft.', sideNote(1.5, 3, 4.5),
-      rearNote(15, 10), coverageNote(50, 60), 'A minimum height and front width from table 295-505-2-i apply.',
+      rearNote(15, 10), coverageNote(50, 60), J5_PLAIN, 'A minimum height and front width from table 295-505-2-i apply.',
       `${RS_RT_STOREYS} 3 storeys.`, densityNote(1800)].join(' '),
   },
   {
@@ -111,7 +120,7 @@ export const ZONING_LIMITS: readonly LimitsRow[] = [
     frontSetbackFt: null, sideSetbackFt: null, rearSetbackFt: null,
     note: ['Front setback is the average of nearby buildings, and no more than 20 ft.', sideNote(1.5, 3, 4.5),
       'On a corner lot the side street setback is 3 ft minimum, 15 ft maximum.',
-      rearNote(15, 10), coverageNote(70, 85), 'A minimum height and front width from table 295-505-2-i apply.',
+      rearNote(15, 10), coverageNote(70, 85), J5_TRADE, 'A minimum height and front width from table 295-505-2-i apply.',
       `${RS_RT_STOREYS} 4 storeys.`, densityNote(1200)].join(' '),
   },
   {
@@ -208,6 +217,15 @@ export function limitsFor(
   if (PLANNED_DEVELOPMENT_CODES.includes(key)) return 'planned-development'
   const row = ZONING_LIMITS.find((r) => r.code === key)
   if (!row) return null
-  const { code: _code, source, checkedBy: _by, checkedOn: _on, ...limits } = row
-  return { limits, provenance: provenanceOf(row), source }
+  const limits: Limits = {
+    maxHeightFt: row.maxHeightFt,
+    maxStoreys: row.maxStoreys,
+    maxFar: row.maxFar,
+    maxCoveragePct: row.maxCoveragePct,
+    frontSetbackFt: row.frontSetbackFt,
+    sideSetbackFt: row.sideSetbackFt,
+    rearSetbackFt: row.rearSetbackFt,
+    note: row.note,
+  }
+  return { limits, provenance: provenanceOf(row), source: row.source }
 }

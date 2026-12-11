@@ -47,6 +47,39 @@ describe('ZONING_LIMITS', () => {
   })
 })
 
+describe('transcribed values', () => {
+  const row = (code: string) => {
+    const r = ZONING_LIMITS.find((x) => x.code === code)
+    if (!r) throw new Error(`${code} missing`)
+    return r
+  }
+
+  it('pins residential values', () => {
+    expect(row('RT4').maxHeightFt).toBe(48)
+    expect(row('RS2').maxCoveragePct).toBeNull()
+    expect(row('RS2').note).toContain('45%')
+    expect(row('RM7').maxCoveragePct).toBe(85)
+    expect(row('RM7').rearSetbackFt).toBe(10)
+  })
+
+  it('pins commercial and downtown values', () => {
+    expect(row('LB2').maxHeightFt).toBe(60)
+    for (const code of ['C9F(A)', 'C9G']) {
+      const r = row(code)
+      expect([r.frontSetbackFt, r.sideSetbackFt, r.rearSetbackFt], code).toEqual([0, 0, 0])
+    }
+    expect(row('C9A(A)').rearSetbackFt).toBe(10)
+  })
+
+  it('leaves industrial rows blank, with the across-the-street buffer in the note', () => {
+    for (const code of ['IL1', 'IM', 'IH']) {
+      const r = row(code)
+      for (const k of NUMERIC) expect(r[k], `${code}.${k}`).toBeNull()
+      expect(r.note).toContain('across a street or alley')
+    }
+  })
+})
+
 describe('limitsFor', () => {
   it('normalises case and whitespace', () => {
     const hit = limitsFor(' lb2 ')
