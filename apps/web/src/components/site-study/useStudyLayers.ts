@@ -1,0 +1,222 @@
+'use client'
+
+import { useEffect, useRef } from 'react'
+import type { AnyLayer, GeoJSONSource, LngLatLike, Map as MapboxMap } from 'mapbox-gl'
+import { useMap } from '@/contexts/MapContext'
+import { useDerivedStudy, useSiteStudyStore, type DerivedStudy } from '@/stores/siteStudyStore'
+import { frontEdgeLines, lotOutline, piecesToFeatureCollection } from './studyFeatures'
+
+export const STUDY_IDS = {
+  blocksSource: 'site-study-blocks',
+  frontSource: 'site-study-front',
+  lotSource: 'site-study-lot',
+  blocks: 'site-study-blocks',
+  envelope: 'site-study-envelope',
+  front: 'site-study-front',
+  clip: 'site-study-clip',
+} as const
+
+const LAYER_IDS = [STUDY_IDS.clip, STUDY_IDS.front, STUDY_IDS.envelope, STUDY_IDS.blocks]
+const SOURCE_IDS = [STUDY_IDS.blocksSource, STUDY_IDS.frontSource, STUDY_IDS.lotSource]
+const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+const STUDY_PITCH = 60
+const FIT_PADDING = 80
+const FIT_MAX_ZOOM = 18.5
+
+function ensureSource(map: MapboxMap, id: string): void {
+  if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: EMPTY })
+}
+
+function ensureLayer(map: MapboxMap, layer: AnyLayer): void {
+  if (!map.getLayer(layer.id)) map.addLayer(layer)
+}
+
+/** Idempotent: safe to call again after a style swap or when everything already exists. */
+export function addStudyLayers(map: MapboxMap, hideBasemapBuildings: boolean): void {
+  SOURCE_IDS.forEach((id) => ensureSource(map, id))
+  // ponytail: slot 'top' is the Standard style's draw-above-everything slot; unverified, check in task 9.
+  ensureLayer(map, {
+    id: STUDY_IDS.blocks,
+    type: 'fill-extrusion',
+    source: STUDY_IDS.blocksSource,
+    slot: 'top',
+    filter: ['==', ['get', 'kind'], 'block'],
+    paint: {
+      'fill-extrusion-height': ['get', 'height'],
+      'fill-extrusion-base': ['get', 'base'],
+      'fill-extrusion-color': ['get', 'color'],
+      'fill-extrusion-opacity': 0.9,
+    },
+  })
+  ensureLayer(map, {
+    id: STUDY_IDS.envelope,
+    type: 'fill-extrusion',
+    source: STUDY_IDS.blocksSource,
+    slot: 'top',
+    filter: ['==', ['get', 'kind'], 'envelope'],
+    paint: {
+      'fill-extrusion-height': ['get', 'height'],
+      'fill-extrusion-base': ['get', 'base'],
+      'fill-extrusion-color': ['get', 'color'],
+      'fill-extrusion-opacity': 0.15,
+    },
+  })
+  ensureLayer(map, {
+    id: STUDY_IDS.front,
+    type: 'line',
+    source: STUDY_IDS.frontSource,
+    slot: 'top',
+    paint: { 'line-color': '#ef4444', 'line-width': 4 },
+  })
+
+  if (hideBasemapBuildings) {
+    try {
+      // ponytail: clip layers hide basemap buildings inside the lot on Standard only; unproven in this app.
+      ensureLayer(map, {
+        id: STUDY_IDS.clip,
+        type: 'clip',
+        source: STUDY_IDS.lotSource,
+        layout: { 'clip-layer-types': ['symbol', 'model'], 'clip-layer-scope': ['basemap'] },
+      })
+    } catch {
+      // Style without clip support (2D style): leave the basemap buildings visible.
+    }
+  } else if (map.getLayer(STUDY_IDS.clip)) {
+    map.removeLayer(STUDY_IDS.clip)
+  }
+}
+
+export function removeStudyLayers(map: MapboxMap): void {
+  try {
+    LAYER_IDS.forEach((id) => {
+      if (map.getLayer(id)) map.removeLayer(id)
+    })
+    SOURCE_IDS.forEach((id) => {
+      if (map.getSource(id)) map.removeSource(id)
+    })
+  } catch {
+    // Map or style already torn down; nothing left to remove.
+  }
+}
+
+function setData(map: MapboxMap, id: string, data: GeoJSON.FeatureCollection): void {
+  const source = map.getSource(id) as GeoJSONSource | undefined
+  source?.setData(data)
+}
+
+export function updateStudyData(map: MapboxMap, study: DerivedStudy, frontEdges: number[]): void {
+  setData(map, STUDY_IDS.blocksSource, piecesToFeatureCollection(study.frame, study.pieces, study.envelope))
+  setData(map, STUDY_IDS.frontSource, frontEdgeLines(study.frame, study.lot, frontEdges))
+  setData(map, STUDY_IDS.lotSource, lotOutline(study.frame, study.lot))
+}
+
+interface RememberedView {
+  was3D: boolean
+  center: LngLatLike
+  zoom: number
+  pitch: number
+  bearing: number
+}
+
+function fitLot(map: MapboxMap, study: DerivedStudy): void {
+  const lngLats = lotOutline(study.frame, study.lot).features[0].geometry.coordinates[0]
+  const lngs = lngLats.map((c) => c[0])
+  const lats = lngLats.map((c) => c[1])
+  const bounds: [[number, number], [number, number]] = [
+    [Math.min(...lngs), Math.min(...lats)],
+    [Math.max(...lngs), Math.max(...lats)],
+  ]
+  map.fitBounds(bounds, { padding: FIT_PADDING, pitch: STUDY_PITCH, maxZoom: FIT_MAX_ZOOM, duration: 1200 })
+}
+
+export function useStudyLayers(): void {
+  const { map, is3DMode, setIs3DMode } = useMap()
+  const isOpen = useSiteStudyStore((s) => s.isOpen)
+  const status = useSiteStudyStore((s) => s.status)
+  const record = useSiteStudyStore((s) => s.record)
+  const start = useSiteStudyStore((s) => s.controls.start)
+  const frontEdges = useSiteStudyStore((s) => s.controls.frontEdges)
+  const study = useDerivedStudy()
+  const remembered = useRef<RememberedView | null>(null)
+  const modeRef = useRef({ is3DMode, setIs3DMode })
+  const studyRef = useRef(study)
+  // Latest values for effects that must not re-run when they change.
+  useEffect(() => {
+    modeRef.current = { is3DMode, setIs3DMode }
+    studyRef.current = study
+  })
+
+  const active = Boolean(map) && isOpen && (status === 'ready' || status === 'irregular') && study !== null
+  const hide = start === 'clear' || start === 'keep'
+
+  // Keep layers and data in step with the study; re-add after every style swap.
+  useEffect(() => {
+    if (!map || !active || !study) return
+    const sync = (): void => {
+      try {
+        addStudyLayers(map, hide)
+        updateStudyData(map, study, frontEdges)
+      } catch {
+        // Style still loading; style.load fires sync again.
+      }
+    }
+    sync()
+    map.on('style.load', sync)
+    return () => {
+      map.off('style.load', sync)
+    }
+  }, [map, active, study, hide, frontEdges])
+
+  // Remember the user's view once, tilt in on open (per lot), restore on close.
+  useEffect(() => {
+    if (!map || !active) return
+    if (!remembered.current) {
+      const c = map.getCenter()
+      remembered.current = {
+        was3D: modeRef.current.is3DMode,
+        center: [c.lng, c.lat],
+        zoom: map.getZoom(),
+        pitch: map.getPitch(),
+        bearing: map.getBearing(),
+      }
+    }
+    const fit = (): void => {
+      if (studyRef.current) fitLot(map, studyRef.current)
+    }
+    if (modeRef.current.is3DMode) {
+      fit()
+      return
+    }
+    modeRef.current.setIs3DMode(true)
+    // The style swap resets the camera; fit once the new style is in.
+    const onLoad = (): void => {
+      setTimeout(fit, 50)
+    }
+    map.once('style.load', onLoad)
+    return () => {
+      map.off('style.load', onLoad)
+    }
+    // Re-fit only when a different lot is opened, not on every control change.
+  }, [map, active, record])
+
+  // Close: strip layers, restore mode and camera.
+  useEffect(() => {
+    if (!map || active || !remembered.current) return
+    const prev = remembered.current
+    remembered.current = null
+    removeStudyLayers(map)
+    modeRef.current.setIs3DMode(prev.was3D)
+    try {
+      map.easeTo({ center: prev.center, zoom: prev.zoom, pitch: prev.pitch, bearing: prev.bearing, duration: 800 })
+    } catch {
+      // Map removed mid-close.
+    }
+  }, [map, active])
+
+  // Unmount: never leave layers behind.
+  useEffect(() => {
+    return () => {
+      if (map) removeStudyLayers(map)
+    }
+  }, [map])
+}
