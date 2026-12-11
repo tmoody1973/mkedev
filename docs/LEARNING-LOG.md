@@ -62,3 +62,15 @@ Dated entries. Each answers three questions: what did we expect, what happened, 
 - "It runs" and "it is useful" are separate checks, and only the second needs a real picture and a person looking at it.
 - What goes in decides what comes out. A street map is a poor starting picture; a photo or Street View with the site painted is the real use, and the screen should steer people there.
 - A check that can say "can't tell" is worth more than one that always has an opinion.
+
+## 2026-12-11: 532 passing tests, and the block was not on the map
+
+**What we expected.** Nine tasks, each written test-first and each checked by a second reviewer, would add up to a working site study. The browser run was meant to be a formality.
+
+**What happened.** The browser run found eight problems the tests had not. The biggest: the 3D block often did not appear until you changed something a second time. The cause was a safety check added in an earlier fix, which asked the map "are you fully loaded?" before drawing. On a busy 3D map the honest answer is usually "no". The tests used a pretend map that always said "yes". The run also showed a lot the city records as 3,446,597,880 sq ft (about 124 square miles), a courtyard that quietly became a solid block, and a residential lot covered edge to edge that the tool flagged only for height. One early "pass" was luck: two clicks in a row happened to trigger the redraw.
+
+**What we now believe.**
+- A test proves the code matches the test's picture of the world. A pretend map that always answers "ready" is a picture of a map nobody has.
+- A fix for one honesty problem can cause another. The check that hid drawing failures was put there to stop errors being swallowed.
+- City data is an input like any other, and it can be wrong by five orders of magnitude. Compare it against something you can measure before printing it as fact.
+- "It passed once" is not evidence when the thing being tested depends on timing. Repeat the exact failing steps, with nothing extra.

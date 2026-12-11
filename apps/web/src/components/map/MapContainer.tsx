@@ -75,6 +75,8 @@ export interface MapContainerProps {
   onParcelAsk?: (parcel: ParcelData) => void
   /** Callback when user wants to visualize a parcel */
   onParcelVisualize?: (parcel: ParcelData) => void
+  /** Callback when user wants to study a parcel (button hidden when omitted) */
+  onParcelStudy?: (parcel: ParcelData) => void
   /** Callback when a home for sale marker is clicked */
   onHomeClick?: (home: HomeForSale) => void
   /** Callback when a commercial property marker is clicked */
@@ -114,6 +116,7 @@ export function MapContainer({
   onParcelClear,
   onParcelAsk,
   onParcelVisualize,
+  onParcelStudy,
   onHomeClick,
   onCommercialPropertyClick,
   onDevelopmentSiteClick,
@@ -877,6 +880,7 @@ export function MapContainer({
               onClose={handlePopupClose}
               onAskAbout={onParcelAsk ? handleAskAboutParcel : undefined}
               onVisualize={onParcelVisualize}
+              onStudy={onParcelStudy}
             />
           )}
           {selectedHome && (
