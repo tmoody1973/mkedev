@@ -106,7 +106,7 @@ export default function HomeContent() {
   const isPersistingRef = useRef(false)
 
   // Map context for flying to locations, capturing screenshots, and markers
-  const { flyTo, captureMapScreenshot, setMarker } = useMap()
+  const { flyTo, captureMapScreenshot, setMarker, map } = useMap()
 
   // Voice session with chat integration
   const handleVoiceChatMessage = useCallback((message: VoiceChatMessage) => {
@@ -417,11 +417,26 @@ export default function HomeContent() {
 
 
   // Visualizer store
-  const { openVisualizer, setSourceImage, setZoningContext } = useVisualizerStore()
+  const { openVisualizer, closeVisualizer, setSourceImage, setZoningContext, setPendingMapCapture } = useVisualizerStore()
 
+  // Header button: grab the current map view first, then open the capture screen
   const handleVisualizeClick = useCallback(() => {
+    const shot = captureMapScreenshot()
+    const center = map?.getCenter()
+    setPendingMapCapture(shot, center ? [center.lng, center.lat] : null)
     openVisualizer()
-  }, [openVisualizer])
+  }, [captureMapScreenshot, map, setPendingMapCapture, openVisualizer])
+
+  // Street View from the capture screen: needs a selected parcel (its address is geocoded by the modal)
+  const handleRequestStreetView = useCallback(() => {
+    if (!_selectedParcel) return
+    const center = map?.getCenter()
+    closeVisualizer()
+    openStreetView(
+      center ? [center.lng, center.lat] : [-87.9065, 43.0389],
+      _selectedParcel.address
+    )
+  }, [_selectedParcel, map, closeVisualizer, openStreetView])
 
   // Handle "Visualize this site" from parcel popup
   // Captures map screenshot and opens visualizer with parcel context
@@ -1566,7 +1581,10 @@ export default function HomeContent() {
         )}
 
         {/* AI Site Visualizer - Gemini 3 Pro Image */}
-        <SiteVisualizer />
+        <SiteVisualizer
+          onRequestStreetView={handleRequestStreetView}
+          streetViewDisabledReason={_selectedParcel ? undefined : 'Select a parcel on the map first.'}
+        />
       </SignedIn>
     </>
   )

@@ -19,7 +19,12 @@ import { PromptHelpModal } from './PromptHelpModal';
  * Full-screen modal for capturing images, painting masks, and generating visualizations
  * Supports two top-level modes: Visualize (image generation) and Analyze (site analysis)
  */
-export function SiteVisualizer() {
+export interface SiteVisualizerProps {
+  onRequestStreetView?: () => void;
+  streetViewDisabledReason?: string;
+}
+
+export function SiteVisualizer({ onRequestStreetView, streetViewDisabledReason }: SiteVisualizerProps = {}) {
   const {
     isOpen,
     mode,
@@ -255,7 +260,12 @@ export function SiteVisualizer() {
         {/* Main Content */}
         <main className="flex-1 overflow-hidden">
           {/* Capture Mode */}
-          {mode === 'capture' && <ImageCapture />}
+          {mode === 'capture' && (
+            <ImageCapture
+              onRequestStreetView={onRequestStreetView}
+              streetViewDisabledReason={streetViewDisabledReason}
+            />
+          )}
 
           {/* Edit Mode */}
           {mode === 'edit' && sourceImage && (

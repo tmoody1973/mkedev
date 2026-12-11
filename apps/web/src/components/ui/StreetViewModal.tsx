@@ -14,6 +14,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { X, Camera, Download, Loader2, Maximize2, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useVisualizerStore } from "@/stores";
+import { fitImage } from "@/lib/visualizer/fitImage";
 
 interface StreetViewModalProps {
   isOpen: boolean;
@@ -108,7 +109,7 @@ export function StreetViewModal({
   const streetViewRef = useRef<HTMLDivElement>(null);
   const panoramaRef = useRef<StreetViewPanoramaInstance | null>(null);
 
-  const { addScreenshot, openVisualizer } = useVisualizerStore();
+  const { addScreenshot, selectScreenshot, openVisualizer } = useVisualizerStore();
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
 
   // Parse coordinates
@@ -170,7 +171,6 @@ export function StreetViewModal({
               setIsLoading(false);
             } else if (fallbackLatLng && latLng !== fallbackLatLng) {
               // Try with fallback coordinates if geocoded location failed
-              console.log("[StreetView] Geocoded location failed, trying fallback coordinates");
               initPanoramaAtLocation(fallbackLatLng);
             } else {
               setError("Street View not available at this location");
@@ -190,7 +190,6 @@ export function StreetViewModal({
             ? address
             : `${address}, Milwaukee, WI`;
 
-          console.log("[StreetView] Geocoding address:", fullAddress);
 
           geocoder.geocode({ address: fullAddress }, (results, status) => {
             if (status === google.maps.GeocoderStatus.OK && results && results[0]) {
@@ -199,7 +198,6 @@ export function StreetViewModal({
                 lat: location.lat(),
                 lng: location.lng(),
               };
-              console.log("[StreetView] Geocoded coordinates:", geocodedLatLng);
               initPanoramaAtLocation(geocodedLatLng);
             } else {
               // Geocoding failed - show error, don't use potentially wrong fallback coordinates
@@ -210,7 +208,6 @@ export function StreetViewModal({
           });
         } else if (fallbackLatLng) {
           // No address provided, use coordinates directly (only case where fallback is used)
-          console.log("[StreetView] No address provided, using coordinates directly");
           initPanoramaAtLocation(fallbackLatLng);
         } else {
           setError("No address or coordinates available");
@@ -333,20 +330,27 @@ export function StreetViewModal({
 
       // Convert blob to base64 data URL
       const reader = new FileReader();
-      reader.onloadend = () => {
-        const base64Data = reader.result as string;
+      reader.onloadend = async () => {
+        try {
+          const fitted = await fitImage(reader.result as string);
+          const ll = getLatLng();
 
-        // Add to visualizer gallery
-        addScreenshot(base64Data, { address, sourceType: 'street_view' });
+          // Add to visualizer gallery, select it, and open the editor
+          const id = addScreenshot(fitted, {
+            address,
+            coordinates: ll ? [ll.lng, ll.lat] : undefined,
+            sourceType: 'street_view',
+          });
+          selectScreenshot(id);
 
-        // Close the preview and modal
-        setCapturedImageUrl(null);
-        onClose();
-
-        // Open the visualizer
-        openVisualizer();
-
-        setIsSavingToGallery(false);
+          setCapturedImageUrl(null);
+          onClose();
+          openVisualizer('edit');
+        } catch (err) {
+          console.error("Failed to prepare Street View image:", err);
+        } finally {
+          setIsSavingToGallery(false);
+        }
       };
       reader.onerror = () => {
         console.error("Failed to convert image to base64");
@@ -357,7 +361,7 @@ export function StreetViewModal({
       console.error("Failed to save to gallery:", err);
       setIsSavingToGallery(false);
     }
-  }, [capturedImageUrl, address, addScreenshot, onClose, openVisualizer]);
+  }, [capturedImageUrl, address, getLatLng, addScreenshot, selectScreenshot, onClose, openVisualizer]);
 
   // Reset state when closed
   useEffect(() => {
