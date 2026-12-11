@@ -114,7 +114,7 @@ describe('RefineBox', () => {
     render(<RefineBox />)
     expect(screen.getByRole('textbox')).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Refine' })).toBeDisabled()
-    expect(screen.getByText("Refining a saved image isn't available yet. Use Continue Editing instead.")).toBeInTheDocument()
+    expect(screen.getByText("Refining a saved image isn't available yet.")).toBeInTheDocument()
     await userEvent.keyboard('{enter}')
     expect(refineMock).not.toHaveBeenCalled()
   })

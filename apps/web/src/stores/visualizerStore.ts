@@ -318,6 +318,7 @@ export const useVisualizerStore = create<VisualizerState>()(
       // Image actions
       setSourceImage: (image, parcelContext) => set({
         sourceImage: image,
+        maskImage: null, // a mask belongs to one picture; callers that want one set it after
         mode: 'edit',
         ...(parcelContext?.parcelId && { parcelId: parcelContext.parcelId }),
         ...(parcelContext?.address && { address: parcelContext.address }),
@@ -528,6 +529,7 @@ export const useVisualizerStore = create<VisualizerState>()(
         if (screenshot) {
           set({
             sourceImage: screenshot.image,
+            maskImage: null,
             address: screenshot.address || null,
             coordinates: screenshot.coordinates || null,
             zoningContext: screenshot.zoneCode
@@ -579,6 +581,7 @@ export const useVisualizerStore = create<VisualizerState>()(
             generatedImage: visualization.generatedImage,
             refineSteps: [visualization.generatedImage],
             zoningCheck: null,
+            zoningSources: [],
             maskImage: visualization.maskImage || null,
             prompt: visualization.prompt,
             address: visualization.address || null,

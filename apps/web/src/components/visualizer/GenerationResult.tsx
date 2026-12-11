@@ -31,6 +31,7 @@ export function GenerationResult() {
     setGeneratedImage,
     zoningCheck,
     isCheckingZoning,
+    options,
     setZoningCheck,
     setIsCheckingZoning,
   } = useVisualizerStore();
@@ -111,6 +112,13 @@ export function GenerationResult() {
   const [isSaved, setIsSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  // A refine or a new pick is a different image: it has not been saved yet.
+  // (Saving does not change generatedImage, so a successful save is not wiped.)
+  useEffect(() => {
+    setIsSaved(false);
+    setSaveError(null);
+  }, [generatedImage]);
+
   const handleSave = useCallback(async () => {
     if (!generatedImage || !sourceImage || isSaved || isUploading) return;
 
@@ -139,12 +147,17 @@ export function GenerationResult() {
 
   // Handle try again (go back to edit with original source)
   const handleTryAgain = useCallback(() => {
+    setMaskImage(null);
     setMode('edit');
-  }, [setMode]);
+  }, [setMode, setMaskImage]);
+
+  // Saved (https) images cannot be re-sent to the model, so editing from them is unavailable.
+  const canContinue = isInlineImage(generatedImage);
+  const doneOptions = options.filter((o) => o.status === 'done').length;
 
   // Handle iterate - use generated image as new source for further editing
   const handleIterate = useCallback(async () => {
-    if (!generatedImage || !sourceImage) return;
+    if (!generatedImage || !sourceImage || !isInlineImage(generatedImage)) return;
 
     // Save current visualization first if not saved
     if (!isSaved && !isUploading) {
@@ -492,11 +505,13 @@ export function GenerationResult() {
           {/* Primary action - Continue iterating */}
           <button
             onClick={handleIterate}
+            disabled={!canContinue}
             className="flex items-center gap-2 px-4 py-2 rounded-lg border-2 border-black
               bg-gradient-to-r from-purple-500 to-pink-500 text-white font-medium
               shadow-[3px_3px_0px_0px_rgba(0,0,0,1)]
               hover:translate-y-0.5 hover:shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]
               active:translate-y-1 active:shadow-none
+              disabled:opacity-70 disabled:cursor-default disabled:hover:translate-y-0 disabled:hover:shadow-[3px_3px_0px_0px_rgba(0,0,0,1)]
               transition-all duration-100"
           >
             <Layers className="w-4 h-4" />
@@ -505,16 +520,33 @@ export function GenerationResult() {
 
           <button
             onClick={handleTryAgain}
+            disabled={!canContinue}
             className="flex items-center gap-2 px-4 py-2 rounded-lg border-2 border-black
               bg-white dark:bg-stone-700 text-stone-700 dark:text-stone-300
               shadow-[3px_3px_0px_0px_rgba(0,0,0,1)]
               hover:translate-y-0.5 hover:shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]
               active:translate-y-1 active:shadow-none
+              disabled:opacity-70 disabled:cursor-default disabled:hover:translate-y-0 disabled:hover:shadow-[3px_3px_0px_0px_rgba(0,0,0,1)]
               transition-all duration-100"
           >
             <RefreshCw className="w-4 h-4" />
             Try Again
           </button>
+
+          {doneOptions >= 2 && (
+            <button
+              onClick={() => setMode('generate')}
+              className="flex items-center gap-2 px-4 py-2 rounded-lg border-2 border-black
+                bg-white dark:bg-stone-700 text-stone-700 dark:text-stone-300 font-medium
+                shadow-[3px_3px_0px_0px_rgba(0,0,0,1)]
+                hover:translate-y-0.5 hover:shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]
+                active:translate-y-1 active:shadow-none
+                transition-all duration-100"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              Back to options
+            </button>
+          )}
 
           <button
             onClick={handleSave}

@@ -52,13 +52,14 @@ export function SiteVisualizer({ onRequestStreetView, streetViewDisabledReason }
   // Handle escape key to close
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Text fields keep every key to themselves, Escape included.
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       if (e.key === 'Escape' && isOpen) {
         closeVisualizer();
       }
-      // Undo/Redo shortcuts (leave them to text fields)
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
-      if (e.metaKey || e.ctrlKey) {
+      // Undo/Redo steps the paint history, which only exists on the edit screen.
+      if (mode === 'edit' && (e.metaKey || e.ctrlKey)) {
         if (e.key === 'z' && !e.shiftKey) {
           e.preventDefault();
           undo();
@@ -79,7 +80,7 @@ export function SiteVisualizer({ onRequestStreetView, streetViewDisabledReason }
       document.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = '';
     };
-  }, [isOpen, closeVisualizer, undo, redo]);
+  }, [isOpen, mode, closeVisualizer, undo, redo]);
 
   const handleClose = useCallback(() => {
     closeVisualizer();

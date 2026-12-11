@@ -172,7 +172,7 @@ export function PromptInput() {
   );
 
   const handleGenerate = useCallback(async () => {
-    if (isGenerating || !prompt.trim() || !sourceImage) return;
+    if (useVisualizerStore.getState().isGenerating || !prompt.trim() || !sourceImage) return;
 
     setIsGenerating(true);
     setGenerationError(null);
@@ -205,7 +205,6 @@ export function PromptInput() {
       },
     });
   }, [
-    isGenerating,
     prompt,
     sourceImage,
     maskImage,

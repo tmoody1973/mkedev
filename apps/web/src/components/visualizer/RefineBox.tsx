@@ -90,7 +90,7 @@ export function RefineBox(): ReactElement {
       </div>
       {!canRefine && (
         <p className="mt-2 text-xs text-stone-500 dark:text-stone-400">
-          Refining a saved image isn&apos;t available yet. Use Continue Editing instead.
+          Refining a saved image isn&apos;t available yet.
         </p>
       )}
       {error && (

@@ -28,6 +28,8 @@ export function fitImage(
         reject(new Error('That image could not be read. Try a different file.'))
         return
       }
+      ctx.fillStyle = '#fff' // transparent PNGs would turn black as JPEG
+      ctx.fillRect(0, 0, width, height)
       ctx.drawImage(img, 0, 0, width, height)
       resolve(canvas.toDataURL('image/jpeg', 0.92))
     }

@@ -79,7 +79,11 @@ export async function runCapped<T>(deps: {
   try {
     return await deps.call();
   } catch (error) {
-    await deps.release();
+    try {
+      await deps.release();
+    } catch (releaseError) {
+      console.error("Could not give the daily slot back:", releaseError);
+    }
     throw error;
   }
 }
@@ -188,10 +192,11 @@ export const generate = action({
     );
 
     // Prepare image parts for multimodal request: source image, then optional mask
+    const sourceMime = /^data:(image\/[\w.+-]+);base64,/.exec(args.sourceImageBase64)?.[1] ?? "image/png";
     const imageParts: InlinePart[] = [
       {
         inlineData: {
-          mimeType: "image/png",
+          mimeType: sourceMime,
           data: args.sourceImageBase64.replace(/^data:image\/\w+;base64,/, ""),
         },
       },
@@ -250,6 +255,10 @@ export const refine = action({
 
     const mimeType = /^data:(image\/[\w.+-]+);base64,/.exec(args.imageBase64)?.[1] ?? "image/jpeg";
     const data = args.imageBase64.replace(/^data:image\/[\w.+-]+;base64,/, "");
+
+    if (!args.instruction.trim()) {
+      throw new ConvexError({ kind: "unknown", message: "Type what to change first." });
+    }
 
     const reply = await runCapped({
       userId,

@@ -61,6 +61,7 @@ const StreetViewModal = dynamic(
 )
 import { matchDocumentUrl } from '@/lib/documentUrls'
 import { useVisualizerStore } from '@/stores'
+import { fitImage } from '@/lib/visualizer/fitImage'
 
 // Dynamic import for Site Visualizer (client-side only - Konva.js needs DOM)
 const SiteVisualizer = dynamic(
@@ -417,7 +418,7 @@ export default function HomeContent() {
 
 
   // Visualizer store
-  const { openVisualizer, closeVisualizer, setSourceImage, setZoningContext, setPendingMapCapture } = useVisualizerStore()
+  const { openVisualizer, closeVisualizer, addScreenshot, selectScreenshot, setParcelContext, setPendingMapCapture } = useVisualizerStore()
 
   // Header button: grab the current map view first, then open the capture screen
   const handleVisualizeClick = useCallback(() => {
@@ -441,7 +442,7 @@ export default function HomeContent() {
 
   // Handle "Visualize this site" from parcel popup
   // Captures map screenshot and opens visualizer with parcel context
-  const handleParcelVisualize = useCallback((parcel: ParcelData) => {
+  const handleParcelVisualize = useCallback(async (parcel: ParcelData) => {
     // Capture the current map view
     const screenshot = captureMapScreenshot()
     if (!screenshot) {
@@ -451,22 +452,19 @@ export default function HomeContent() {
       return
     }
 
-    // Set the source image with parcel context
-    setSourceImage(screenshot, {
-      parcelId: parcel.taxKey,
+    // Shrink it like every other capture, then record it as a map capture. selectScreenshot
+    // sets the source image, source type 'map' and the zoning district from the zone code.
+    const fitted = await fitImage(screenshot).catch(() => screenshot)
+    const id = addScreenshot(fitted, {
+      sourceType: 'map',
       address: parcel.address,
+      zoneCode: parcel.zoneCode || undefined,
     })
+    selectScreenshot(id)
+    setParcelContext({ parcelId: parcel.taxKey, address: parcel.address })
 
-    // Set zoning context if available
-    if (parcel.zoneCode) {
-      setZoningContext({
-        zoningDistrict: parcel.zoneCode,
-      })
-    }
-
-    // Open the visualizer - it will be in edit mode since we set a source image
     openVisualizer('edit')
-  }, [captureMapScreenshot, setSourceImage, setZoningContext, openVisualizer])
+  }, [captureMapScreenshot, addScreenshot, selectScreenshot, setParcelContext, openVisualizer])
 
   const handleSidebarToggle = useCallback(() => {
     setIsSidebarOpen((prev) => !prev)

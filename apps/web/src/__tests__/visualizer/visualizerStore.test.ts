@@ -154,6 +154,27 @@ describe('visualizerStore', () => {
     expect(useVisualizerStore.getState().mode).toBe('capture')
   })
 
+  it('setSourceImage clears a mask painted on the previous image', () => {
+    useVisualizerStore.getState().setSourceImage('A')
+    useVisualizerStore.getState().setMaskImage('MASK')
+    useVisualizerStore.getState().setSourceImage('B')
+    expect(useVisualizerStore.getState().maskImage).toBeNull()
+  })
+
+  it('selectScreenshot clears a mask painted on the previous image', () => {
+    const s = useVisualizerStore.getState()
+    const id = s.addScreenshot('img')
+    s.setMaskImage('MASK')
+    s.selectScreenshot(id)
+    expect(useVisualizerStore.getState().maskImage).toBeNull()
+  })
+
+  it('a mask set after setSourceImage survives (gallery load order)', () => {
+    useVisualizerStore.getState().setSourceImage('B')
+    useVisualizerStore.getState().setMaskImage('M')
+    expect(useVisualizerStore.getState().maskImage).toBe('M')
+  })
+
   it('selectScreenshot sets zoning category from the capture', () => {
     const s = useVisualizerStore.getState()
     const id = s.addScreenshot('img', { zoneCode: 'RM4', zoneCategory: 'residential' })
@@ -233,6 +254,7 @@ describe('visualizerStore', () => {
     it('loadVisualization clears the check and resets refine history to that image', () => {
       useVisualizerStore.setState({
         zoningCheck: check,
+        zoningSources: ['old source'],
         refineSteps: ['old1', 'old2'],
         visualizations: [
           { id: 'v1', sourceImage: 'S', generatedImage: 'G', prompt: 'p' },
@@ -242,6 +264,7 @@ describe('visualizerStore', () => {
       const st = useVisualizerStore.getState()
       expect(st.zoningCheck).toBeNull()
       expect(st.refineSteps).toEqual(['G'])
+      expect(st.zoningSources).toEqual([])
     })
 
     it('pushRefineFrom pushes only when the current image is still the source', () => {
