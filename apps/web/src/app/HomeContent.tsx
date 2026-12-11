@@ -83,6 +83,7 @@ interface StreetViewModalState {
   address: string
   coordinates: { latitude: number; longitude: number } | [number, number] | null
   coordinatesAreApproximate?: boolean
+  zoneCode?: string
 }
 
 /**
@@ -166,9 +167,10 @@ export default function HomeContent() {
   const openStreetView = useCallback((
     coordinates: { latitude: number; longitude: number } | [number, number],
     address: string,
-    coordinatesAreApproximate?: boolean
+    coordinatesAreApproximate?: boolean,
+    zoneCode?: string
   ) => {
-    setStreetViewModal({ isOpen: true, address, coordinates, coordinatesAreApproximate })
+    setStreetViewModal({ isOpen: true, address, coordinates, coordinatesAreApproximate, zoneCode })
   }, [])
 
   // Close Street View modal
@@ -436,7 +438,8 @@ export default function HomeContent() {
     openStreetView(
       center ? [center.lng, center.lat] : [-87.9065, 43.0389],
       _selectedParcel.address,
-      true
+      true,
+      _selectedParcel.zoneCode || undefined
     )
   }, [_selectedParcel, map, closeVisualizer, openStreetView])
 
@@ -1568,6 +1571,7 @@ export default function HomeContent() {
             address={streetViewModal.address}
             coordinates={streetViewModal.coordinates}
             coordinatesAreApproximate={streetViewModal.coordinatesAreApproximate}
+            zoneCode={streetViewModal.zoneCode}
           />
         )}
 

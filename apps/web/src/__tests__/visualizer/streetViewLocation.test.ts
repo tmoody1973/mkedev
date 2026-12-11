@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { resolveCaptureLocation } from '@/lib/visualizer/streetViewLocation'
+import { resolveCaptureLocation, streetViewCaptureDetails } from '@/lib/visualizer/streetViewLocation'
 
 const pano = { lat: 43.1, lng: -87.1 }
 const geo = { lat: 43.2, lng: -87.2 }
@@ -17,5 +17,23 @@ describe('resolveCaptureLocation', () => {
   })
   it('never uses approximate passed coordinates', () => {
     expect(resolveCaptureLocation({ passed, passedIsApproximate: true })).toBeUndefined()
+  })
+})
+
+describe('streetViewCaptureDetails', () => {
+  it('keeps the zone code so the visualizer can load zoning for the capture', () => {
+    expect(streetViewCaptureDetails({ address: '777 N MILWAUKEE ST', location: [-87.9, 43.04], zoneCode: 'C9F(A)' })).toEqual({
+      address: '777 N MILWAUKEE ST',
+      coordinates: [-87.9, 43.04],
+      sourceType: 'street_view',
+      zoneCode: 'C9F(A)',
+    })
+  })
+  it('leaves the zone code out when there is none', () => {
+    expect(streetViewCaptureDetails({ address: 'A', location: undefined })).toEqual({
+      address: 'A',
+      coordinates: undefined,
+      sourceType: 'street_view',
+    })
   })
 })

@@ -38,7 +38,8 @@ const MAX_SOURCES = 5;
 
 export function normalizeDistrictCode(raw: string): string | null {
   const code = raw.trim().toUpperCase();
-  return /^[A-Z][A-Z0-9-]{1,9}$/.test(code) ? code : null;
+  // Brackets are allowed: Milwaukee's downtown districts are written like C9F(A).
+  return /^[A-Z][A-Z0-9()-]{1,9}$/.test(code) ? code : null;
 }
 
 export function buildStandardsQuestion(code: string): string {

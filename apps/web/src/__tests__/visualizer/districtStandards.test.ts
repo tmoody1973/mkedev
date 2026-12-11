@@ -11,6 +11,10 @@ describe('normalizeDistrictCode', () => {
     expect(normalizeDistrictCode(' lb2 ')).toBe('LB2')
     expect(normalizeDistrictCode('RS6')).toBe('RS6')
   })
+  it('accepts downtown codes written with brackets', () => {
+    expect(normalizeDistrictCode('C9F(A)')).toBe('C9F(A)')
+    expect(normalizeDistrictCode('c9a(b)')).toBe('C9A(B)')
+  })
   it('rejects anything that is not a district code', () => {
     expect(normalizeDistrictCode('')).toBeNull()
     expect(normalizeDistrictCode('x')).toBeNull()

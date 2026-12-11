@@ -15,7 +15,7 @@ import { X, Camera, Download, Loader2, Maximize2, Sparkles } from "lucide-react"
 import { cn } from "@/lib/utils";
 import { useVisualizerStore } from "@/stores";
 import { fitImage } from "@/lib/visualizer/fitImage";
-import { resolveCaptureLocation } from "@/lib/visualizer/streetViewLocation";
+import { resolveCaptureLocation, streetViewCaptureDetails } from "@/lib/visualizer/streetViewLocation";
 
 interface StreetViewModalProps {
   isOpen: boolean;
@@ -24,6 +24,8 @@ interface StreetViewModalProps {
   coordinates?: { latitude: number; longitude: number } | [number, number];
   /** True when `coordinates` is only a rough stand-in (e.g. the map centre), not the parcel's location. */
   coordinatesAreApproximate?: boolean;
+  /** Zoning district of the parcel being viewed, when known. Saved with the capture. */
+  zoneCode?: string;
 }
 
 // Street View panorama interface
@@ -104,6 +106,7 @@ export function StreetViewModal({
   address,
   coordinates,
   coordinatesAreApproximate = false,
+  zoneCode,
 }: StreetViewModalProps) {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -359,11 +362,7 @@ export function StreetViewModal({
           const location = getCaptureLocation();
 
           // Add to visualizer gallery, select it, and open the editor
-          const id = addScreenshot(fitted, {
-            address,
-            coordinates: location,
-            sourceType: 'street_view',
-          });
+          const id = addScreenshot(fitted, streetViewCaptureDetails({ address, location, zoneCode }));
           selectScreenshot(id);
 
           setCapturedImageUrl(null);
@@ -385,7 +384,7 @@ export function StreetViewModal({
       console.error("Failed to save to gallery:", err);
       setIsSavingToGallery(false);
     }
-  }, [capturedImageUrl, address, getCaptureLocation, addScreenshot, selectScreenshot, onClose, openVisualizer]);
+  }, [capturedImageUrl, address, zoneCode, getCaptureLocation, addScreenshot, selectScreenshot, onClose, openVisualizer]);
 
   // Reset state when closed
   useEffect(() => {
