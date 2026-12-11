@@ -61,6 +61,9 @@ const StreetViewModal = dynamic(
 )
 import { matchDocumentUrl } from '@/lib/documentUrls'
 import { useVisualizerStore } from '@/stores'
+import { useSiteStudyStore } from '@/stores/siteStudyStore'
+import { SiteStudyPanel, StudyLayers } from '@/components/site-study'
+import { isSiteStudyEnabled } from '@/lib/site-study/featureSwitch'
 import { fitImage } from '@/lib/visualizer/fitImage'
 
 // Dynamic import for Site Visualizer (client-side only - Konva.js needs DOM)
@@ -442,6 +445,16 @@ export default function HomeContent() {
       _selectedParcel.zoneCode || undefined
     )
   }, [_selectedParcel, map, closeVisualizer, openStreetView])
+
+  // Site study: the switch is read after mount (it is false on the server)
+  const [studyEnabled, setStudyEnabled] = useState(false)
+  useEffect(() => {
+    setStudyEnabled(isSiteStudyEnabled())
+  }, [])
+  const isStudyOpen = useSiteStudyStore((s) => s.isOpen)
+  const handleParcelStudy = useCallback((parcel: ParcelData) => {
+    void useSiteStudyStore.getState().open(parcel.taxKey)
+  }, [])
 
   // Handle "Visualize this site" from parcel popup
   // Captures map screenshot and opens visualizer with parcel context
@@ -1489,7 +1502,9 @@ export default function HomeContent() {
             />
           }
           chatPanel={
-            <div className="flex flex-col h-full">
+            <>
+            {isStudyOpen && <SiteStudyPanel />}
+            <div className={isStudyOpen ? 'hidden' : 'flex flex-col h-full'}>
               {showDocumentUpload && (
                 <div className="p-4 border-b-2 border-black dark:border-stone-700 bg-stone-50 dark:bg-stone-800/50">
                   <div className="flex items-center justify-between mb-2">
@@ -1529,6 +1544,7 @@ export default function HomeContent() {
                 />
               </div>
             </div>
+            </>
           }
           mapPanel={
             <MapContainer
@@ -1536,12 +1552,15 @@ export default function HomeContent() {
               onParcelClear={handleParcelClear}
               onParcelAsk={handleParcelAsk}
               onParcelVisualize={handleParcelVisualize}
+              onParcelStudy={studyEnabled ? handleParcelStudy : undefined}
               onVacantLotAnalyze={handleVacantLotAnalyze}
               onVacantLotStreetView={handleVacantLotStreetView}
               showLayerPanel={false}
             />
           }
         />
+
+        <StudyLayers />
 
         {/* PDF Viewer Modal - for document citations */}
         <PDFViewerModal

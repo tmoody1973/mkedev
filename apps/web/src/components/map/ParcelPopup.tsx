@@ -23,6 +23,8 @@ export interface ParcelPopupProps {
   onAskAbout?: (parcel: ParcelData) => void
   /** Callback when "Visualize" is clicked - receives parcel for context */
   onVisualize?: (parcel: ParcelData) => void
+  /** Callback when "Study this site" is clicked (button hidden when omitted) */
+  onStudy?: (parcel: ParcelData) => void
   /** Position of the popup (optional, defaults to bottom-right) */
   position?: 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left'
   /** Additional class name */
@@ -43,6 +45,7 @@ export function ParcelPopup({
   onClose,
   onAskAbout,
   onVisualize,
+  onStudy,
   position = 'bottom-right',
   className,
 }: ParcelPopupProps) {
@@ -55,6 +58,12 @@ export function ParcelPopup({
     // Close popup after clicking visualize
     onClose()
   }, [onVisualize, parcel, onClose])
+
+  const handleStudy = useCallback(() => {
+    onStudy?.(parcel)
+    // Close popup so it does not sit over the study block
+    onClose()
+  }, [onStudy, parcel, onClose])
 
   const handleClickOutside = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
@@ -246,7 +255,7 @@ export function ParcelPopup({
           </div>
 
           {/* Action Buttons */}
-          {(onAskAbout || onVisualize) && (
+          {(onAskAbout || onVisualize || onStudy) && (
             <div className="p-4 pt-0 space-y-2">
               {onVisualize && (
                 <button
@@ -268,6 +277,27 @@ export function ParcelPopup({
                 >
                   <Sparkles className="w-4 h-4" />
                   Visualize this site
+                </button>
+              )}
+              {onStudy && (
+                <button
+                  type="button"
+                  onClick={handleStudy}
+                  className={cn(
+                    'w-full px-4 py-3 rounded-lg',
+                    'bg-sky-500 text-white',
+                    'border-2 border-black dark:border-white',
+                    'font-sans font-semibold text-sm',
+                    'shadow-[4px_4px_0px_0px_rgba(0,0,0,1)]',
+                    'dark:shadow-[4px_4px_0px_0px_rgba(255,255,255,0.2)]',
+                    'hover:translate-y-1 hover:shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]',
+                    'dark:hover:shadow-[2px_2px_0px_0px_rgba(255,255,255,0.2)]',
+                    'active:translate-y-2 active:shadow-none',
+                    'transition-all duration-100'
+                  )}
+                  data-testid="parcel-popup-study-button"
+                >
+                  Study this site
                 </button>
               )}
               {onAskAbout && (
