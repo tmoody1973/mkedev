@@ -231,9 +231,13 @@ export function useDerivedStudy(): DerivedStudy | null {
   )
 }
 
-function statusFor(input: DerivedInput): 'ready' | 'irregular' {
+/**
+ * 'irregular' means the lot was unusable when opened. A study that was ready stays ready when the
+ * user's own edits empty the buildable area, so the editors stay on screen to undo it.
+ */
+function statusFor(input: DerivedInput, previous: StudyStatus): 'ready' | 'irregular' {
   const d = selectDerived(input)
-  return d && d.buildable ? 'ready' : 'irregular'
+  return (d && d.buildable) || previous === 'ready' ? 'ready' : 'irregular'
 }
 
 function startingControls(record: ParcelRecord, lot: Pt[]): Controls {
@@ -341,7 +345,7 @@ export const useSiteStudyStore = create<SiteStudyState>()((set, get) => ({
       editedLimitKeys: [],
       options: loadOptions(record.taxKey),
     }
-    set({ ...next, status: statusFor(next) })
+    set({ ...next, status: statusFor(next, 'loading') })
   },
 
   close: () => {
@@ -357,7 +361,7 @@ export const useSiteStudyStore = create<SiteStudyState>()((set, get) => ({
       ...merged,
       storeys: clampStoreys(Math.max(merged.storeys, floor), s.controls.storeys),
     }
-    set({ controls, status: s.record ? statusFor({ ...s, controls }) : s.status })
+    set({ controls, status: s.record ? statusFor({ ...s, controls }, s.status) : s.status })
   },
 
   setAssumptions: (patch) => set((s) => ({ assumptions: { ...s.assumptions, ...patch } })),
@@ -372,7 +376,7 @@ export const useSiteStudyStore = create<SiteStudyState>()((set, get) => ({
     set({
       limits,
       editedLimitKeys,
-      status: s.record ? statusFor({ ...s, limits }) : s.status,
+      status: s.record ? statusFor({ ...s, limits }, s.status) : s.status,
     })
   },
 

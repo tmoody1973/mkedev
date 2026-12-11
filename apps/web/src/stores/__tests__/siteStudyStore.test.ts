@@ -245,7 +245,8 @@ describe('setControls', () => {
     get().setControls({ frontEdges: [0] })
     expect(get().status).toBe('ready')
     get().overrideLimit('frontSetbackFt', 500)
-    expect(get().status).toBe('irregular')
+    expect(get().status).toBe('ready') // the user's own setback emptied it: keep the editors
+    expect(selectDerived(get())?.buildable).toBeNull()
     get().overrideLimit('frontSetbackFt', 0)
     expect(get().status).toBe('ready')
   })
@@ -328,7 +329,7 @@ describe('saved options', () => {
 
   it('does nothing when the study has no numbers', async () => {
     get().overrideLimit('frontSetbackFt', 500)
-    expect(get().status).toBe('irregular')
+    expect(get().status).toBe('ready')
     get().saveOption()
     expect(get().options).toEqual([])
   })

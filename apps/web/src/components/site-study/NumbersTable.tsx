@@ -21,7 +21,7 @@ export function NumbersTable(): JSX.Element | null {
   const editedLimitKeys = useSiteStudyStore((s) => s.editedLimitKeys)
   const overrideLimit = useSiteStudyStore((s) => s.overrideLimit)
 
-  if (!derived?.numbers || !limits) return null
+  if (!derived || !limits) return null
 
   const provenanceOf = (limitKey: LimitKey): string =>
     editedLimitKeys.includes(limitKey) ? 'edited' : (provenance ?? 'unchecked')
@@ -30,6 +30,11 @@ export function NumbersTable(): JSX.Element | null {
   return (
     <div data-testid="numbers-table" className="space-y-2">
       {limits.note && <p className="text-sm">{limits.note}</p>}
+      {!derived.buildable && (
+        <p role="alert" className="text-sm font-medium">
+          These setbacks leave no buildable area. Reduce a setback to see a building.
+        </p>
+      )}
       <table className="w-full border-2 border-black text-sm dark:border-white">
         <thead className="bg-stone-100 text-left dark:bg-stone-800">
           <tr>
