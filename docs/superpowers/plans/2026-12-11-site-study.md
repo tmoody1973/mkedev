@@ -192,7 +192,7 @@
 **Files:**
 - Create: `apps/web/src/lib/site-study/zoningLimits.ts`
 - Test: `apps/web/src/lib/site-study/__tests__/zoningLimits.test.ts`
-- Read: `apps/web/data/zoning-code-pdfs/CH295table.pdf` and the district chapters beside it (`CH295-sub5.pdf` residential, `sub6` commercial, `sub7` downtown, `sub8` industrial)
+- Read: `data/zoning-code-pdfs/CH295table.pdf` (repo root; extract text with `pdftotext -layout`) and the district chapters beside it (`CH295-sub5.pdf` residential, `sub6` commercial, `sub7` downtown, `sub8` industrial)
 
 **Interfaces:**
 - Consumes: `Limits` (Task 4).
