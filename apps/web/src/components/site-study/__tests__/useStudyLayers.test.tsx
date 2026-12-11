@@ -2,13 +2,31 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ParcelRecord } from '@/lib/site-study/types'
 
-const mapState = vi.hoisted(() => ({
-  map: null as unknown,
-  is3DMode: false,
-  setIs3DMode: null as unknown as (v: boolean) => void,
-}))
+const mapState = vi.hoisted(() => {
+  const listeners = new Set<() => void>()
+  const state = {
+    map: null as unknown,
+    is3DMode: false,
+    listeners,
+    setIs3DMode: (() => undefined) as (v: boolean) => void,
+  }
+  return state
+})
 
-vi.mock('@/contexts/MapContext', () => ({ useMap: () => mapState }))
+// A real external store: setIs3DMode flips is3DMode and re-renders the hook, like the app's context.
+vi.mock('@/contexts/MapContext', async () => {
+  const React = await import('react')
+  const subscribe = (l: () => void): (() => void) => {
+    mapState.listeners.add(l)
+    return () => void mapState.listeners.delete(l)
+  }
+  return {
+    useMap: () => {
+      const is3DMode = React.useSyncExternalStore(subscribe, () => mapState.is3DMode)
+      return { map: mapState.map, is3DMode, setIs3DMode: (v: boolean) => mapState.setIs3DMode(v) }
+    },
+  }
+})
 
 import { resetSiteStudyStore, selectDerived, useSiteStudyStore } from '@/stores/siteStudyStore'
 import { STUDY_IDS, updateStudyData, useStudyLayers } from '../useStudyLayers'
@@ -23,6 +41,7 @@ function makeFakeMap() {
   const sources = new Map<string, { setData: ReturnType<typeof vi.fn> }>()
   const layers = new Set<string>()
   const camera = { ...ORIGINAL }
+  const state = { moving: false }
   const set = (e: string): Set<Handler> => {
     const s = handlers.get(e) ?? new Set<Handler>()
     handlers.set(e, s)
@@ -30,12 +49,16 @@ function makeFakeMap() {
   }
   const map = {
     on: (e: string, h: Handler) => void set(e).add(h),
-    off: (e: string, h: Handler) => void set(e).delete(h),
+    off: (e: string, h: Handler) =>
+      set(e).forEach((x) => {
+        if (x === h || (x as Handler & { orig?: Handler }).orig === h) set(e).delete(x)
+      }),
+    isMoving: () => state.moving,
     once: (e: string, h: Handler) => {
-      const wrapped: Handler = () => {
+      const wrapped = Object.assign(() => {
         set(e).delete(wrapped)
         h()
-      }
+      }, { orig: h })
       set(e).add(wrapped)
     },
     isStyleLoaded: () => true,
@@ -58,6 +81,7 @@ function makeFakeMap() {
     layers,
     handlers,
     fire: (e: string) => [...set(e)].forEach((h) => h()),
+    state,
     moveCameraToStudy: () => Object.assign(camera, STUDY_CAMERA),
     listenerCount: () => [...handlers.values()].reduce((n, s) => n + s.size, 0),
   }
@@ -94,11 +118,12 @@ beforeEach(() => {
   vi.useFakeTimers()
   resetSiteStudyStore()
   fake = makeFakeMap()
-  setIs3DMode = vi.fn((v: boolean) => {
-    mapState.is3DMode = v
-  })
   mapState.map = fake.map
   mapState.is3DMode = false
+  setIs3DMode = vi.fn((v: boolean) => {
+    mapState.is3DMode = v
+    mapState.listeners.forEach((l) => l())
+  })
   mapState.setIs3DMode = setIs3DMode
 })
 
@@ -106,7 +131,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const flush = (): void => void act(() => void vi.advanceTimersByTime(200))
+const flush = (ms = 200): void => void act(() => void vi.advanceTimersByTime(ms))
 
 describe('useStudyLayers: inactive cases', () => {
   it('does nothing and does not throw when the map is null', () => {
@@ -195,6 +220,75 @@ describe('useStudyLayers: open and close', () => {
     expect(fake.map.fitBounds).toHaveBeenCalledTimes(2)
     act(() => closeStore())
     rerender()
+    expect(fake.map.easeTo.mock.calls[0][0]).toMatchObject({ zoom: ORIGINAL.zoom, pitch: ORIGINAL.pitch })
+  })
+
+  it('open from 2D: the fit waits for the app animation to end (moveend), then runs once', () => {
+    fake.state.moving = true // the app's flyTo is running
+    openStore()
+    renderHook(() => useStudyLayers())
+    act(() => fake.fire('style.load'))
+    flush(1000)
+    expect(fake.map.fitBounds).not.toHaveBeenCalled()
+    fake.state.moving = false
+    act(() => fake.fire('moveend'))
+    expect(fake.map.fitBounds).toHaveBeenCalledTimes(1)
+    act(() => fake.fire('moveend'))
+    flush(5000)
+    expect(fake.map.fitBounds).toHaveBeenCalledTimes(1)
+  })
+
+  it('open from 2D: the safety timeout runs the fit once if moveend never arrives', () => {
+    fake.state.moving = true
+    openStore()
+    renderHook(() => useStudyLayers())
+    act(() => fake.fire('style.load'))
+    flush(2000)
+    expect(fake.map.fitBounds).not.toHaveBeenCalled()
+    flush(1000)
+    expect(fake.map.fitBounds).toHaveBeenCalledTimes(1)
+    flush(5000)
+    expect(fake.map.fitBounds).toHaveBeenCalledTimes(1)
+    expect(fake.listenerCount()).toBeLessThanOrEqual(1) // only the sync style.load listener remains
+  })
+
+  it('close to 2D: easeTo waits for moveend and restores exactly the camera captured before open', () => {
+    openStore()
+    const { rerender } = renderHook(() => useStudyLayers())
+    act(() => fake.fire('style.load'))
+    flush()
+    fake.moveCameraToStudy() // fit moved the camera during the study
+    act(() => closeStore())
+    rerender()
+    fake.state.moving = true
+    act(() => fake.fire('style.load'))
+    flush(1000)
+    expect(fake.map.easeTo).not.toHaveBeenCalled()
+    fake.state.moving = false
+    act(() => fake.fire('moveend'))
+    expect(fake.map.easeTo).toHaveBeenCalledTimes(1)
+    expect(fake.map.easeTo.mock.calls[0][0]).toMatchObject({
+      center: [ORIGINAL.center.lng, ORIGINAL.center.lat],
+      zoom: ORIGINAL.zoom,
+      pitch: ORIGINAL.pitch,
+      bearing: ORIGINAL.bearing,
+    })
+    act(() => fake.fire('moveend'))
+    flush(5000)
+    expect(fake.map.easeTo).toHaveBeenCalledTimes(1)
+  })
+
+  it('remembers the view from the moment the study opens, even while it is still loading', () => {
+    useSiteStudyStore.setState({ isOpen: true, status: 'loading', record: null })
+    const { rerender } = renderHook(() => useStudyLayers())
+    fake.moveCameraToStudy() // something (e.g. a fly-to) moves the map before the record arrives
+    act(() => openStore())
+    rerender()
+    act(() => closeStore())
+    rerender()
+    flush()
+    act(() => fake.fire('style.load'))
+    flush()
     expect(fake.map.easeTo.mock.calls[0][0]).toMatchObject({ zoom: ORIGINAL.zoom, pitch: ORIGINAL.pitch })
   })
 

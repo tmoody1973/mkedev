@@ -21,8 +21,42 @@ const SOURCE_IDS = [STUDY_IDS.blocksSource, STUDY_IDS.frontSource, STUDY_IDS.lot
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 const STUDY_PITCH = 60
 const FIT_PADDING = 80
-const FIT_MAX_ZOOM = 18.5
-const SETTLE_MS = 50 // lets MapContainer's own style.load handler finish first
+const FIT_MAX_ZOOM = 17.5
+const SETTLE_MS = 16 // lets MapContainer's own style.load handler start its flyTo first
+const SAFETY_MS = 2500 // run the camera move anyway if the app's animation never reports moveend
+
+/**
+ * After the next style.load, run `move` once the app's own camera animation has finished.
+ * MapContainer's style.load handler calls setCenter/setZoom (which fire moveend at once) and then
+ * flyTo, so we first let that handler finish, then wait for the map to stop moving.
+ * Returns a cleanup that removes every listener and timer.
+ */
+function runAfterAppCamera(map: MapboxMap, move: () => void): () => void {
+  let done = false
+  let settleTimer: ReturnType<typeof setTimeout> | undefined
+  let safetyTimer: ReturnType<typeof setTimeout> | undefined
+  const cleanup = (): void => {
+    map.off('style.load', onLoad)
+    map.off('moveend', run)
+    clearTimeout(settleTimer)
+    clearTimeout(safetyTimer)
+  }
+  function run(): void {
+    if (done) return
+    done = true
+    cleanup()
+    move()
+  }
+  function onLoad(): void {
+    settleTimer = setTimeout(() => {
+      if (map.isMoving()) map.once('moveend', run)
+      else run()
+    }, SETTLE_MS)
+    safetyTimer = setTimeout(run, SAFETY_MS)
+  }
+  map.once('style.load', onLoad)
+  return cleanup
+}
 
 function ensureSource(map: MapboxMap, id: string): void {
   if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: EMPTY })
@@ -175,19 +209,22 @@ export function useStudyLayers(): void {
     }
   }, [map, active, study, hide, frontEdges])
 
-  // Remember the user's view once, tilt in on open (per lot), restore on close.
+  // Remember the user's view the moment the study opens: before any mode switch or fit.
+  useEffect(() => {
+    if (!map || !isOpen || remembered.current) return
+    const c = map.getCenter()
+    remembered.current = {
+      was3D: modeRef.current.is3DMode,
+      center: [c.lng, c.lat],
+      zoom: map.getZoom(),
+      pitch: map.getPitch(),
+      bearing: map.getBearing(),
+    }
+  }, [map, isOpen])
+
+  // Tilt in once the study is drawable; re-fit only when a different lot is opened.
   useEffect(() => {
     if (!map || !active) return
-    if (!remembered.current) {
-      const c = map.getCenter()
-      remembered.current = {
-        was3D: modeRef.current.is3DMode,
-        center: [c.lng, c.lat],
-        zoom: map.getZoom(),
-        pitch: map.getPitch(),
-        bearing: map.getBearing(),
-      }
-    }
     const fit = (): void => {
       if (studyRef.current) fitLot(map, studyRef.current)
     }
@@ -196,22 +233,13 @@ export function useStudyLayers(): void {
       return
     }
     modeRef.current.setIs3DMode(true)
-    // The style swap resets the camera; fit once the new style is in.
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const onLoad = (): void => {
-      timer = setTimeout(fit, SETTLE_MS)
-    }
-    map.once('style.load', onLoad)
-    return () => {
-      map.off('style.load', onLoad)
-      clearTimeout(timer)
-    }
-    // Re-fit only when a different lot is opened, not on every control change.
+    // The style swap runs MapContainer's own camera animation; fit after it.
+    return runAfterAppCamera(map, fit)
   }, [map, active, record])
 
   // Close: strip layers, restore mode and camera.
   useEffect(() => {
-    if (!map || active || !remembered.current) return
+    if (!map || isOpen || !remembered.current) return
     const prev = remembered.current
     remembered.current = null
     removeStudyLayers(map)
@@ -228,16 +256,8 @@ export function useStudyLayers(): void {
     }
     // The style swap runs MapContainer's own camera animation on style.load; restore after it.
     modeRef.current.setIs3DMode(prev.was3D)
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const onLoad = (): void => {
-      timer = setTimeout(restoreCamera, SETTLE_MS)
-    }
-    map.once('style.load', onLoad)
-    return () => {
-      map.off('style.load', onLoad)
-      clearTimeout(timer)
-    }
-  }, [map, active])
+    return runAfterAppCamera(map, restoreCamera)
+  }, [map, isOpen])
 
   // Unmount: never leave layers behind or the user's saved 2D/3D preference changed.
   useEffect(() => {
