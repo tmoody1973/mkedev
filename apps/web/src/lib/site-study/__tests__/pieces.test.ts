@@ -275,9 +275,29 @@ describe('buildPieces: keep the existing building', () => {
     expect(floorsBy(pieces, 'new')).toBe(2)
   })
 
-  it('caps the footprint at the lot area', () => {
+  it('caps the footprint at the lot area when the buildable area is the whole lot', () => {
     const pieces = buildPieces(LOT, LOT, { ...KEEP, existing: { storeys: 1, areaSqFt: 90000 } })
     expect(netArea(pieces[0])).toBeCloseTo(20000, 4)
+  })
+
+  it('caps the footprint at the buildable area, so the kept building stays inside the lot', () => {
+    const buildable = buildableRing(LOT, { front: 10, side: 5, rear: 20 }, [0])
+    if (!buildable) throw new Error('fixture has no buildable ring')
+    const pieces = buildPieces(LOT, buildable, { ...KEEP, existing: { storeys: 1, areaSqFt: 90000 } })
+    expect(netArea(pieces[0])).toBeCloseTo(ringArea(buildable), 4)
+    pieces.forEach((p) => {
+      const b = bounds(p.rings[0])
+      expect(b.minX).toBeGreaterThanOrEqual(0 - 1e-6)
+      expect(b.minY).toBeGreaterThanOrEqual(0 - 1e-6)
+      expect(b.maxX).toBeLessThanOrEqual(100 + 1e-6)
+      expect(b.maxY).toBeLessThanOrEqual(200 + 1e-6)
+    })
+  })
+
+  it('clamps an absurd existing storey count to 40 before sizing the floor array', () => {
+    const pieces = buildPieces(LOT, LOT, { ...KEEP, existing: { storeys: 1e9, areaSqFt: 30000 } })
+    expect(floorsBy(pieces, 'existing')).toBe(40)
+    expect(floorsBy(pieces, 'new')).toBe(0)
   })
 
   it('behaves like empty when there is no existing building', () => {

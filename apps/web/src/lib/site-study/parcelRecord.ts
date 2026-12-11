@@ -105,6 +105,8 @@ export function parseParcelFeature(feature: unknown): ParcelRecord | null {
   }
 }
 
+const PARCEL_FETCH_TIMEOUT_MS = 15_000
+
 export async function fetchParcelRecord(
   taxKey: string,
   fetchImpl: typeof fetch = fetch,
@@ -120,8 +122,10 @@ export async function fetchParcelRecord(
     outSR: '4326',
     f: 'geojson',
   })
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), PARCEL_FETCH_TIMEOUT_MS)
   try {
-    const res = await fetchImpl(`${PARCEL_QUERY_URL}?${params.toString()}`)
+    const res = await fetchImpl(`${PARCEL_QUERY_URL}?${params.toString()}`, { signal: controller.signal })
     if (!res.ok) {
       console.warn(`fetchParcelRecord: city service answered ${res.status}`)
       return null
@@ -136,5 +140,7 @@ export async function fetchParcelRecord(
   } catch (error) {
     console.warn('fetchParcelRecord: request failed', error)
     return null
+  } finally {
+    clearTimeout(timer)
   }
 }

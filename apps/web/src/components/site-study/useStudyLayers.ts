@@ -220,6 +220,8 @@ export function useStudyLayers(): void {
       drawRef.current = () => undefined
       map.off('style.load', draw)
       map.off('idle', onIdle)
+      // The study went inactive while still open (another lot loading, or a failed load): drop the old block.
+      removeStudyLayers(map)
     }
   }, [map, active])
 
@@ -260,9 +262,10 @@ export function useStudyLayers(): void {
   useEffect(() => {
     if (!map || isOpen || !remembered.current) return
     const prev = remembered.current
-    remembered.current = null
     removeStudyLayers(map)
+    // Forget the view only once the restore has run, so a reopen before then keeps the original.
     const restoreCamera = (): void => {
+      remembered.current = null
       try {
         map.easeTo({ center: prev.center, zoom: prev.zoom, pitch: prev.pitch, bearing: prev.bearing, duration: 800 })
       } catch (error) {

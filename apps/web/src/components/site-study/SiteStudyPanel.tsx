@@ -139,7 +139,7 @@ export function SiteStudyPanel(): JSX.Element | null {
       <Banner />
       <p className="text-xs text-stone-600 dark:text-stone-400">
         One parcel, one district: combined lots, and lots in more than one district, are not supported yet.
-        Only height, floor area ratio, coverage and setbacks are tested.
+        Only height, storeys, floor area ratio, coverage and setbacks are tested.
       </p>
       <StudyControls />
       {isPlanned && (

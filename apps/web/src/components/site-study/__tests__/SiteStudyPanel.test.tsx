@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ParcelRecord } from '@/lib/site-study/types'
 import type { Limits } from '@/lib/site-study/numbers'
@@ -201,6 +201,21 @@ describe('states', () => {
     expect(screen.getByText('Early estimate, not a zoning determination.')).toBeTruthy()
   })
 
+  it('setbacks that leave no buildable area keep the limit editors and say why; undoing brings numbers back', () => {
+    useSiteStudyStore.setState({ overrideLimit: original.overrideLimit })
+    seed()
+    render(<SiteStudyPanel />)
+    act(() => useSiteStudyStore.getState().overrideLimit('frontSetbackFt', 500))
+    expect(useSiteStudyStore.getState().status).toBe('ready')
+    expect(screen.getByLabelText('Front setback limit (ft)')).toBeTruthy()
+    expect(screen.getByText(/These setbacks leave no buildable area/)).toBeTruthy()
+    expect(screen.queryByText('This lot is too irregular to study automatically yet.')).toBeNull()
+    expect(within(screen.getByTestId('row-height')).getAllByText('—').length).toBeGreaterThan(0)
+    act(() => useSiteStudyStore.getState().overrideLimit('frontSetbackFt', 0))
+    expect(screen.queryByText(/These setbacks leave no buildable area/)).toBeNull()
+    expect(within(screen.getByTestId('row-height')).getByText('Within limit')).toBeTruthy()
+  })
+
   it('planned development shows its copy above an editable limits table', () => {
     seed({
       isPlannedDevelopment: true,
@@ -397,7 +412,7 @@ describe('spec copy', () => {
     seed()
     render(<SiteStudyPanel />)
     expect(screen.getByText(/One parcel, one district/)).toBeTruthy()
-    expect(screen.getByText(/Only height, floor area ratio, coverage and setbacks are tested/)).toBeTruthy()
+    expect(screen.getByText(/Only height, storeys, floor area ratio, coverage and setbacks are tested/)).toBeTruthy()
   })
 
   it('Clear and rebuild states what is removed', () => {

@@ -7,6 +7,7 @@ import {
   buildableRing,
   envelopePiece,
   guessFrontEdges,
+  MAX_STOREYS,
   type Controls,
   type Piece,
 } from '@/lib/site-study/pieces'
@@ -17,6 +18,7 @@ import {
   type Assumptions,
   type Limits,
   type StudyNumbers,
+  type Verdict,
   type VerdictRow,
 } from '@/lib/site-study/numbers'
 import { limitsFor, type Provenance } from '@/lib/site-study/zoningLimits'
@@ -75,7 +77,6 @@ export interface DerivedStudy {
 type DerivedInput = Pick<SiteStudyState, 'record' | 'controls' | 'assumptions' | 'limits'>
 
 const OPTION_IDS: readonly OptionId[] = ['A', 'B', 'C']
-const MAX_STOREYS = 40
 const DEFAULT_GROUND_FLOOR_FT = 15
 const DEFAULT_UPPER_FLOOR_FT = 10
 const DEFAULT_STOREYS = 3
@@ -231,9 +232,13 @@ export function useDerivedStudy(): DerivedStudy | null {
   )
 }
 
-function statusFor(input: DerivedInput): 'ready' | 'irregular' {
+/**
+ * 'irregular' means the lot was unusable when opened. A study that was ready stays ready when the
+ * user's own edits empty the buildable area, so the editors stay on screen to undo it.
+ */
+function statusFor(input: DerivedInput, previous: StudyStatus): 'ready' | 'irregular' {
   const d = selectDerived(input)
-  return d && d.buildable ? 'ready' : 'irregular'
+  return (d && d.buildable) || previous === 'ready' ? 'ready' : 'irregular'
 }
 
 function startingControls(record: ParcelRecord, lot: Pt[]): Controls {
@@ -281,13 +286,54 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
+const VERDICTS: ReadonlySet<unknown> = new Set<Verdict>([
+  'Within limit', 'Over limit', 'No limit on record', 'Not tested, see note', 'Existing condition',
+])
+const NUMBER_FIELDS_OF_NUMBERS = [
+  'heightFt', 'storeys', 'floorAreaSqFt', 'existingFloorAreaSqFt', 'addedFloorAreaSqFt',
+  'far', 'coveragePct', 'estimatedHomes',
+] as const
+
+function isNum(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v)
+}
+
+function isControls(v: unknown): boolean {
+  if (!isRecord(v)) return false
+  const { stepBack, existing, frontEdges } = v
+  return (
+    typeof v.start === 'string' && typeof v.shape === 'string' && typeof v.groundUse === 'string' &&
+    isNum(v.storeys) && isNum(v.depthFt) && isNum(v.groundFloorFt) && isNum(v.upperFloorFt) &&
+    Array.isArray(frontEdges) && frontEdges.every(isNum) &&
+    (stepBack === null || (isRecord(stepBack) && isNum(stepBack.aboveFloor) && isNum(stepBack.distanceFt))) &&
+    (existing === null || (isRecord(existing) && isNum(existing.storeys) && isNum(existing.areaSqFt)))
+  )
+}
+
+function isStudyNumbers(v: unknown): boolean {
+  if (!isRecord(v)) return false
+  const sb = v.setbacksFt
+  return (
+    NUMBER_FIELDS_OF_NUMBERS.every((k) => isNum(v[k])) &&
+    isRecord(sb) && isNum(sb.front) && isNum(sb.side) && isNum(sb.rear)
+  )
+}
+
+function isVerdictRow(v: unknown): boolean {
+  return (
+    isRecord(v) && typeof v.key === 'string' && typeof v.label === 'string' &&
+    isNum(v.yours) && (v.limit === null || isNum(v.limit)) && typeof v.unit === 'string' &&
+    VERDICTS.has(v.verdict)
+  )
+}
+
 function isSavedOption(v: unknown): v is SavedOption {
   return (
     isRecord(v) &&
     OPTION_IDS.includes(v.id as OptionId) &&
-    isRecord(v.controls) &&
-    isRecord(v.numbers) &&
-    Array.isArray(v.rows)
+    isControls(v.controls) &&
+    isStudyNumbers(v.numbers) &&
+    Array.isArray(v.rows) && v.rows.every(isVerdictRow)
   )
 }
 
@@ -341,7 +387,7 @@ export const useSiteStudyStore = create<SiteStudyState>()((set, get) => ({
       editedLimitKeys: [],
       options: loadOptions(record.taxKey),
     }
-    set({ ...next, status: statusFor(next) })
+    set({ ...next, status: statusFor(next, 'loading') })
   },
 
   close: () => {
@@ -357,7 +403,7 @@ export const useSiteStudyStore = create<SiteStudyState>()((set, get) => ({
       ...merged,
       storeys: clampStoreys(Math.max(merged.storeys, floor), s.controls.storeys),
     }
-    set({ controls, status: s.record ? statusFor({ ...s, controls }) : s.status })
+    set({ controls, status: s.record ? statusFor({ ...s, controls }, s.status) : s.status })
   },
 
   setAssumptions: (patch) => set((s) => ({ assumptions: { ...s.assumptions, ...patch } })),
@@ -372,7 +418,7 @@ export const useSiteStudyStore = create<SiteStudyState>()((set, get) => ({
     set({
       limits,
       editedLimitKeys,
-      status: s.record ? statusFor({ ...s, limits }) : s.status,
+      status: s.record ? statusFor({ ...s, limits }, s.status) : s.status,
     })
   },
 
