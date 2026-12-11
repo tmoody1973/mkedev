@@ -57,7 +57,8 @@ describe('transcribed values', () => {
   it('pins residential values', () => {
     expect(row('RT4').maxHeightFt).toBe(48)
     expect(row('RS2').maxCoveragePct).toBeNull()
-    expect(row('RS2').note).toContain('45%')
+    expect(row('RS2').note).toContain('additional 15%')
+    expect(row('RS2').note).not.toContain('45%')
     expect(row('RM7').maxCoveragePct).toBe(85)
     expect(row('RM7').rearSetbackFt).toBe(10)
   })

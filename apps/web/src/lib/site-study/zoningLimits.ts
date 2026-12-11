@@ -23,12 +23,13 @@ const IND_NOTE =
   'Setbacks are "none" except where the site is adjacent to or across a street or alley from a residential, institutional, park or non-industrial PD district; there the buffer of table 295-805-4-d applies. ' +
   'In that case height at the buffer line is the average of adjacent homes, rising 1 ft per 2 ft of extra setback (s. 295-805-4-e).'
 
-const J5 = 'with an accessory dwelling unit or more than one principal building (s. 295-505-2-j-5)'
-const J5_PLAIN = `Coverage may be raised by up to an additional 15% ${J5}.`
-const J5_TRADE = `Coverage may be raised by up to an additional 15% ${J5}, but only if accessory-structure coverage drops by the same amount.`
+const J5_LEAD = 'On a parcel with an accessory dwelling unit or more than one principal residential building, the code says maximum lot coverage'
+const J5_TAIL = '(s. 295-505-2-j-5); confirm with the city how that is counted.'
+const J5_PLAIN = `${J5_LEAD} 'may be increased by up to an additional 15%' ${J5_TAIL}`
+const J5_TRADE = `${J5_LEAD} 'may be increased by up to an additional 15% as long as the accessory structure lot coverage is reduced by a corresponding amount' ${J5_TAIL}`
 
 function flatCoverageNote(pct: number): string {
-  return `Lot coverage is ${pct}% (interior and corner lots); up to ${pct + 15}% ${J5}, reading the extra 15% as percentage points.`
+  return `Lot coverage is ${pct}% (interior and corner lots). ${J5_PLAIN}`
 }
 
 function sideNote(nw: number, se: number, combined: number): string {
