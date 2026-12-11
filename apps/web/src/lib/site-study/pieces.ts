@@ -283,7 +283,7 @@ export function buildPieces(lot: Pt[], buildable: Pt[], controls: Controls): Pie
 
   let plain: (k: number) => Rings | null
   if (existing) {
-    const footprint = Math.min(existing.areaSqFt / existing.storeys, ringArea(buildable))
+    const footprint = Math.min(existing.areaSqFt / existingStoreys, ringArea(buildable))
     const kept: Rings = [scaleToArea(buildable, footprint)]
     plain = () => kept
   } else {
