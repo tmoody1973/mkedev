@@ -7,6 +7,7 @@ import { MODELS } from '@/../convex/lib/models';
 import { VisualizerCanvas } from './VisualizerCanvas';
 import { MaskToolbar } from './MaskToolbar';
 import { ZoningSidebar } from './ZoningSidebar';
+import { OptionsGrid } from './OptionsGrid';
 import { PromptInput } from './PromptInput';
 import { GenerationResult } from './GenerationResult';
 import { ImageCapture } from './ImageCapture';
@@ -51,7 +52,9 @@ export function SiteVisualizer({ onRequestStreetView, streetViewDisabledReason }
       if (e.key === 'Escape' && isOpen) {
         closeVisualizer();
       }
-      // Undo/Redo shortcuts
+      // Undo/Redo shortcuts (leave them to text fields)
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       if (e.metaKey || e.ctrlKey) {
         if (e.key === 'z' && !e.shiftKey) {
           e.preventDefault();
@@ -299,7 +302,8 @@ export function SiteVisualizer({ onRequestStreetView, streetViewDisabledReason }
           )}
 
           {/* Generate Mode (shared for both visualize and analyze) */}
-          {mode === 'generate' && (
+          {mode === 'generate' && !analyzeMode && <OptionsGrid />}
+          {mode === 'generate' && analyzeMode && (
             <div className="h-full flex items-center justify-center">
               <div className="text-center space-y-4">
                 <div className={`animate-spin w-16 h-16 mx-auto border-4 ${analyzeMode ? 'border-sky-500' : 'border-purple-500'} border-t-transparent rounded-full`} />

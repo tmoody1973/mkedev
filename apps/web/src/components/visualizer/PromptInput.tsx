@@ -4,6 +4,9 @@ import { useState, useCallback } from 'react';
 import { Sparkles, Loader2, Search } from 'lucide-react';
 import { useVisualizerStore } from '@/stores';
 import { aiErrorMessage } from '@/lib/aiErrorMessage';
+import { STARTER_PROMPTS } from '@/lib/visualizer/starterPrompts';
+import { runOptions } from '@/lib/visualizer/runOptions';
+import { IMAGE_LIMITS } from '@/../convex/lib/models';
 import { useAction, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import type { Id } from '../../../convex/_generated/dataModel';
@@ -75,15 +78,6 @@ function analyzeMask(maskBase64: string): Promise<string> {
   });
 }
 
-const PROMPT_SUGGESTIONS = [
-  { label: 'Modern townhomes', prompt: 'Add modern 3-story townhomes with contemporary design' },
-  { label: 'Mixed-use building', prompt: 'Replace with a 4-story mixed-use building with retail on ground floor' },
-  { label: 'Green space', prompt: 'Transform into a community park with trees and walking paths' },
-  { label: 'Infill housing', prompt: 'Add a single-family home that matches the neighborhood character' },
-  { label: 'Parking structure', prompt: 'Add a modern parking structure with ground-floor retail' },
-  { label: 'Urban garden', prompt: 'Convert to an urban community garden with raised beds' },
-];
-
 const ANALYSIS_SUGGESTIONS = [
   { label: 'Development potential', prompt: 'What types of development would be most suitable for this site?' },
   { label: 'Zoning constraints', prompt: 'What are the key zoning constraints visible from this site?' },
@@ -133,7 +127,8 @@ export function PromptInput() {
     address,
     coordinates,
     sourceType,
-    setGeneratedImage,
+    startOptions,
+    setOption,
     analyzeMode,
     isAnalyzing,
     setIsAnalyzing,
@@ -175,38 +170,30 @@ export function PromptInput() {
 
     setIsGenerating(true);
     setGenerationError(null);
-    setMode('generate');
+    startOptions(IMAGE_LIMITS.optionsPerRun);
 
     try {
-      // Analyze the mask to get a description of where to edit
-      let maskDescription: string | undefined;
-      if (maskImage) {
-        maskDescription = await analyzeMask(maskImage);
-        console.log('[PromptInput] Mask description:', maskDescription);
-      }
+      // Analyze the mask once to describe where to edit
+      const maskDescription = maskImage ? await analyzeMask(maskImage) : undefined;
 
-      // Call Convex action for Gemini 3 Pro Image generation
-      const result = await generateVisualization({
-        sourceImageBase64: sourceImage,
-        maskImageBase64: maskImage || undefined,
-        prompt: prompt,
-        zoningContext: zoningContext || undefined,
-        address: address || undefined,
-        coordinates: coordinates || undefined,
-        sourceType: sourceType || undefined,
-        maskDescription: maskDescription,
-      });
-
-      if (result.success && result.generatedImageBase64) {
-        setGeneratedImage(result.generatedImageBase64);
-        setMode('result');
-      } else {
-        throw new Error(result.responseText || 'Failed to generate image');
-      }
-    } catch (error) {
-      console.error('Generation error:', error);
-      setGenerationError(aiErrorMessage(error));
-      setMode('edit');
+      await runOptions(
+        IMAGE_LIMITS.optionsPerRun,
+        async (variation) => {
+          const result = await generateVisualization({
+            sourceImageBase64: sourceImage,
+            maskImageBase64: maskImage || undefined,
+            prompt: prompt,
+            zoningContext: zoningContext || undefined,
+            address: address || undefined,
+            coordinates: coordinates || undefined,
+            sourceType: sourceType || undefined,
+            maskDescription: maskDescription,
+            variation,
+          });
+          return result.generatedImageBase64;
+        },
+        setOption,
+      );
     } finally {
       setIsGenerating(false);
     }
@@ -221,8 +208,8 @@ export function PromptInput() {
     generateVisualization,
     setIsGenerating,
     setGenerationError,
-    setMode,
-    setGeneratedImage,
+    startOptions,
+    setOption,
   ]);
 
   const handleAnalyze = useCallback(async () => {
@@ -271,7 +258,7 @@ export function PromptInput() {
     ? sourceImage && !isAnalyzing && !isGenerating
     : prompt.trim().length > 0 && sourceImage && !isGenerating && !isAnalyzing;
 
-  const suggestions = analyzeMode ? ANALYSIS_SUGGESTIONS : PROMPT_SUGGESTIONS;
+  const suggestions = analyzeMode ? ANALYSIS_SUGGESTIONS : STARTER_PROMPTS;
   const isLoading = isGenerating || isAnalyzing;
 
   return (
