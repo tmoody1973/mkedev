@@ -57,6 +57,7 @@ import type * as visualization_gallery from "../visualization/gallery.js";
 import type * as visualization_generate from "../visualization/generate.js";
 import type * as visualization_prompts from "../visualization/prompts.js";
 import type * as visualization_usage from "../visualization/usage.js";
+import type * as visualization_zoningCheck from "../visualization/zoningCheck.js";
 
 import type {
   ApiFromModules,
@@ -114,6 +115,7 @@ declare const fullApi: ApiFromModules<{
   "visualization/generate": typeof visualization_generate;
   "visualization/prompts": typeof visualization_prompts;
   "visualization/usage": typeof visualization_usage;
+  "visualization/zoningCheck": typeof visualization_zoningCheck;
 }>;
 
 /**

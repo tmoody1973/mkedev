@@ -21,8 +21,7 @@ const RETRIES_PER_MODEL = 3;
 const BASE_DELAY_MS = 3000;
 
 // Zoning context type
-const zoningContextValidator = v.optional(
-  v.object({
+export const zoningContextObject = v.object({
     zoningDistrict: v.optional(v.string()),
     zoningCategory: v.optional(v.string()),
     maxHeight: v.optional(v.number()),
@@ -46,8 +45,8 @@ const zoningContextValidator = v.optional(
         depth: v.number(),  // feet
       })
     ),
-  })
-);
+});
+const zoningContextValidator = v.optional(zoningContextObject);
 
 // Same sampling and 2K output for every image call. Without imageSize the output
 // matches the input size (a 512px upload came back 512px).
