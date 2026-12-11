@@ -37,7 +37,8 @@ Option 3, at 2K. It was a joint call: Claude proposed it in the Phase 2 plan and
 - People pick an option and move on to refine it, more often than they press Generate a second time. The app does not measure this yet.
 - All three pictures come back within about a minute on a normal run.
 - The Google bill for a day of real use matches the per-image estimate within reason.
-- Checked by automated tests only, not yet in a browser at the time of writing: tiles fill independently, one failure leaves the others alone, and an old run cannot write into a new one.
+- Checked in a browser against the live backend on 2026-12-10, three runs: tiles filled one at a time (for example at 20, 29 and 32 seconds), every run finished inside 35 seconds, and the pictures were true 2K (2720 by 1530 pixels on one run). Checked by automated tests only: one failure leaves the others alone, and an old run cannot write into a new one.
+- Found in the same check: a map-view capture of a street map with no painted area did not produce a building. The model redrew the map as an aerial photograph, labels and all. Three convincing pictures is not the same as three useful ones.
 
 ## What actually happened
 

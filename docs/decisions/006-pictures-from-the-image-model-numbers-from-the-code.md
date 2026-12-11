@@ -40,7 +40,8 @@ Option 1. Claude made this call during the build and told Tarik it was going ahe
 - For five districts checked by hand against the published code, the stored numbers match. Not done at the time of writing.
 - The fit card appears for a parcel in a district with a height limit, and does not appear where the code gives none.
 - Nobody reports a limit shown by the app that the code does not contain.
-- None of this had run against the real zoning library at the time of writing. The parsing rules are covered by automated tests only.
+- First real run, 2026-12-10, district LB3: the lookup returned setbacks of 0, 0 and 0 feet and no height limit, with the source and caution shown. It took about 70 seconds the first time and was instant the second. Nobody has yet checked those numbers against the published code, and the answer is now saved.
+- Same day, the fit card on a real picture answered "Can't tell" for storeys, height and setbacks, and explained that the picture was an aerial view with no proposed building in it. That was the correct answer for that picture. The card has not yet been seen judging a picture that does show a building.
 
 ## What actually happened
 

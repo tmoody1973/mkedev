@@ -39,7 +39,7 @@ The refusal sentences are "You've reached today's limit of 30 images. It resets 
 ## How we'll know if this was right
 
 - A signed-out request is refused. Checked against the live backend on 2026-12-10: both the generate and refine functions answered "Please sign in to use the visualizer."
-- A signed-in person's count goes up by one per image and the line on screen matches. Not yet checked with a real image at the time of writing.
+- A signed-in person's count goes up by one per image and the line on screen matches. Checked in a browser on 2026-12-10: the line read 0, then 4 after three options and one refine, then 7 after three more.
 - The 31st image in a day is refused with the limit sentence. Proven by automated tests only. Nobody has made 31 real images to see it.
 - No day's Google bill for images exceeds roughly thirty dollars.
 

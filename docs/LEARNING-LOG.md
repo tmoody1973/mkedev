@@ -51,3 +51,14 @@ Dated entries. Each answers three questions: what did we expect, what happened, 
 **What we now believe.**
 - A plan can be correct task by task and still miss that an input never arrives. Walking one real person's path end to end finds that; a task list does not.
 - The image model is an illustrator, not a surveyor. Pictures come from it. Numbers have to come from somewhere that can be checked.
+
+## 2026-12-10: The first real pictures showed what the tests could not
+
+**What we expected.** With every screen tested and reviewed, the first real run would confirm the feature worked.
+
+**What happened.** Everything on screen worked: three options in about half a minute, a refine that changed only the house, a counter that read 0, 4, then 7. But on a street-map capture with no painted area, all three "options" were the same map redrawn as an aerial photograph, labels included. No building appeared. The zoning card looked at the result and said it could not tell, which was the honest answer.
+
+**What we now believe.**
+- "It runs" and "it is useful" are separate checks, and only the second needs a real picture and a person looking at it.
+- What goes in decides what comes out. A street map is a poor starting picture; a photo or Street View with the site painted is the real use, and the screen should steer people there.
+- A check that can say "can't tell" is worth more than one that always has an opinion.
