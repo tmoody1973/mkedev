@@ -484,12 +484,13 @@ export function signalStudyCameraRestored(): void {
 export function closeStudyThen<A extends unknown[]>(handler: (...args: A) => unknown): (...args: A) => void {
   return (...args) => {
     const { isOpen, close } = useSiteStudyStore.getState()
-    if (!isOpen) {
+    // Not open and nothing waiting: run now. A restore still in flight keeps its place in line.
+    if (!isOpen && afterClose.length === 0) {
       handler(...args)
       return
     }
     afterClose.push(() => void handler(...args))
     afterCloseTimer ??= setTimeout(flushAfterClose, CLOSE_FALLBACK_MS)
-    close()
+    if (isOpen) close()
   }
 }

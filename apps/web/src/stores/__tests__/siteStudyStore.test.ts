@@ -584,6 +584,19 @@ describe('closeStudyThen', () => {
     expect(handler).toHaveBeenCalledTimes(1)
   })
 
+  it('queues a second wrapped call made during the restore behind the first', () => {
+    open()
+    const order: string[] = []
+    closeStudyThen(() => order.push('A'))()
+    expect(get().isOpen).toBe(false)
+    closeStudyThen(() => order.push('B'))()
+    expect(order).toEqual([])
+    signalStudyCameraRestored()
+    expect(order).toEqual(['A', 'B'])
+    signalStudyCameraRestored()
+    expect(order).toEqual(['A', 'B'])
+  })
+
   it('still runs the handler if the study is reopened before the signal', () => {
     open()
     const handler = vi.fn()
