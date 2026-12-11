@@ -114,12 +114,15 @@ function figureFor(n: StudyNumbers, key: RowKey): number {
 
 const ALL_KEYS: RowKey[] = ['height', 'storeys', 'far', 'coverage', 'front', 'side', 'rear']
 
-/** A key is true when the figure is the same with and without the new pieces, so a breach is the existing building's. */
+/**
+ * A key is true when the figure is the same with and without the new pieces, so a breach is the existing building's.
+ * `existingOnly` with 0 storeys (no existing building) is treated exactly like `null`.
+ */
 export function existingOnlyKeys(
   all: StudyNumbers,
   existingOnly: StudyNumbers | null,
 ): Partial<Record<RowKey, boolean>> {
-  if (!existingOnly) return {}
+  if (!existingOnly || existingOnly.storeys === 0) return {}
   return Object.fromEntries(
     ALL_KEYS.map((k) => [k, Math.abs(figureFor(all, k) - figureFor(existingOnly, k)) <= TOLERANCE]),
   )

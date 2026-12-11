@@ -239,6 +239,26 @@ describe('existingOnlyKeys', () => {
   })
 })
 
+describe('existingOnlyKeys with no existing building', () => {
+  it('treats an empty existing-only run exactly like null', () => {
+    const all = numbers(build({}))
+    const empty = studyNumbers([], LOT, LOT_AREA, FRONT, A)
+    expect(existingOnlyKeys(all, empty)).toEqual(existingOnlyKeys(all, null))
+    const rows = verdictRows(all, { ...NO_LIMITS, frontSetbackFt: 10 }, true, existingOnlyKeys(all, empty))
+    expect(rows.find((r) => r.key === 'front')?.verdict).toBe('Over limit')
+  })
+
+  it('splits a full-lot kept building plus one floor: coverage is existing, storeys is not', () => {
+    const pieces = build({ start: 'keep', storeys: 7, existing: { storeys: 6, areaSqFt: 120000 } })
+    const all = numbers(pieces)
+    const existing = numbers(pieces.filter((p) => p.origin === 'existing'))
+    expect(all.coveragePct).toBeCloseTo(100)
+    const rows = verdictRows(all, { ...NO_LIMITS, maxCoveragePct: 60, maxStoreys: 6 }, true, existingOnlyKeys(all, existing))
+    expect(rows.find((r) => r.key === 'coverage')?.verdict).toBe('Existing condition')
+    expect(rows.find((r) => r.key === 'storeys')?.verdict).toBe('Over limit')
+  })
+})
+
 describe('recordMismatch', () => {
   it('differs when the record is far from outline x storeys', () => {
     const r = recordMismatch(64890, 21600, 2)
