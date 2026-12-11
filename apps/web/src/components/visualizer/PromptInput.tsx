@@ -4,7 +4,10 @@ import { useState, useCallback } from 'react';
 import { Sparkles, Loader2, Search } from 'lucide-react';
 import { useVisualizerStore } from '@/stores';
 import { aiErrorMessage } from '@/lib/aiErrorMessage';
-import { useAction, useMutation } from 'convex/react';
+import { STARTER_PROMPTS } from '@/lib/visualizer/starterPrompts';
+import { runGeneration } from '@/lib/visualizer/runGeneration';
+import { IMAGE_LIMITS } from '@/../convex/lib/models';
+import { useAction, useMutation, useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import type { Id } from '../../../convex/_generated/dataModel';
 
@@ -16,6 +19,7 @@ function analyzeMask(maskBase64: string): Promise<string> {
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
+     try {
       const canvas = document.createElement('canvas');
       canvas.width = img.width;
       canvas.height = img.height;
@@ -67,6 +71,9 @@ function analyzeMask(maskBase64: string): Promise<string> {
       }
 
       resolve(description);
+     } catch {
+      resolve("the highlighted area");
+     }
     };
     img.onerror = () => {
       resolve("the highlighted area");
@@ -74,15 +81,6 @@ function analyzeMask(maskBase64: string): Promise<string> {
     img.src = maskBase64;
   });
 }
-
-const PROMPT_SUGGESTIONS = [
-  { label: 'Modern townhomes', prompt: 'Add modern 3-story townhomes with contemporary design' },
-  { label: 'Mixed-use building', prompt: 'Replace with a 4-story mixed-use building with retail on ground floor' },
-  { label: 'Green space', prompt: 'Transform into a community park with trees and walking paths' },
-  { label: 'Infill housing', prompt: 'Add a single-family home that matches the neighborhood character' },
-  { label: 'Parking structure', prompt: 'Add a modern parking structure with ground-floor retail' },
-  { label: 'Urban garden', prompt: 'Convert to an urban community garden with raised beds' },
-];
 
 const ANALYSIS_SUGGESTIONS = [
   { label: 'Development potential', prompt: 'What types of development would be most suitable for this site?' },
@@ -133,7 +131,9 @@ export function PromptInput() {
     address,
     coordinates,
     sourceType,
-    setGeneratedImage,
+    startOptions,
+    setOption,
+    finishOptions,
     analyzeMode,
     isAnalyzing,
     setIsAnalyzing,
@@ -148,6 +148,7 @@ export function PromptInput() {
   const generateVisualization = useAction(api.visualization.generate.generate);
   const analyzeSite = useAction(api.visualization.analyze.analyzeSite);
   const generateUploadUrl = useMutation(api.visualization.gallery.generateUploadUrl);
+  const usage = useQuery(api.visualization.usage.getMyUsage);
 
   const handlePromptChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -171,45 +172,38 @@ export function PromptInput() {
   );
 
   const handleGenerate = useCallback(async () => {
-    if (!prompt.trim() || !sourceImage) return;
+    if (useVisualizerStore.getState().isGenerating || !prompt.trim() || !sourceImage) return;
 
     setIsGenerating(true);
     setGenerationError(null);
-    setMode('generate');
 
-    try {
-      // Analyze the mask to get a description of where to edit
-      let maskDescription: string | undefined;
-      if (maskImage) {
-        maskDescription = await analyzeMask(maskImage);
-        console.log('[PromptInput] Mask description:', maskDescription);
-      }
-
-      // Call Convex action for Gemini 3 Pro Image generation
-      const result = await generateVisualization({
-        sourceImageBase64: sourceImage,
-        maskImageBase64: maskImage || undefined,
-        prompt: prompt,
-        zoningContext: zoningContext || undefined,
-        address: address || undefined,
-        coordinates: coordinates || undefined,
-        sourceType: sourceType || undefined,
-        maskDescription: maskDescription,
-      });
-
-      if (result.success && result.generatedImageBase64) {
-        setGeneratedImage(result.generatedImageBase64);
-        setMode('result');
-      } else {
-        throw new Error(result.responseText || 'Failed to generate image');
-      }
-    } catch (error) {
-      console.error('Generation error:', error);
-      setGenerationError(aiErrorMessage(error));
-      setMode('edit');
-    } finally {
-      setIsGenerating(false);
-    }
+    await runGeneration({
+      count: IMAGE_LIMITS.optionsPerRun,
+      describeMask: () => (maskImage ? analyzeMask(maskImage) : Promise.resolve(undefined)),
+      generate: async (variation, maskDescription) => {
+        const result = await generateVisualization({
+          sourceImageBase64: sourceImage,
+          maskImageBase64: maskImage || undefined,
+          prompt: prompt,
+          zoningContext: zoningContext || undefined,
+          address: address || undefined,
+          coordinates: coordinates || undefined,
+          sourceType: sourceType || undefined,
+          maskDescription: maskDescription,
+          variation,
+        });
+        return result.generatedImageBase64;
+      },
+      startOptions,
+      setOption,
+      finishOptions,
+      onPrepareError: (err) => {
+        console.error('Generation error:', err);
+        setGenerationError(aiErrorMessage(err));
+        setMode('edit');
+        setIsGenerating(false);
+      },
+    });
   }, [
     prompt,
     sourceImage,
@@ -222,7 +216,9 @@ export function PromptInput() {
     setIsGenerating,
     setGenerationError,
     setMode,
-    setGeneratedImage,
+    startOptions,
+    setOption,
+    finishOptions,
   ]);
 
   const handleAnalyze = useCallback(async () => {
@@ -271,7 +267,7 @@ export function PromptInput() {
     ? sourceImage && !isAnalyzing && !isGenerating
     : prompt.trim().length > 0 && sourceImage && !isGenerating && !isAnalyzing;
 
-  const suggestions = analyzeMode ? ANALYSIS_SUGGESTIONS : PROMPT_SUGGESTIONS;
+  const suggestions = analyzeMode ? ANALYSIS_SUGGESTIONS : STARTER_PROMPTS;
   const isLoading = isGenerating || isAnalyzing;
 
   return (
@@ -321,6 +317,7 @@ export function PromptInput() {
         </div>
 
         {/* Generate/Analyze Button */}
+        <div className="flex flex-col items-center gap-1">
         <button
           onClick={handleSubmit}
           disabled={!canSubmit}
@@ -359,6 +356,12 @@ export function PromptInput() {
             </>
           )}
         </button>
+        {usage && (
+          <span className="text-xs text-stone-500 dark:text-stone-400">
+            {usage.used} of {usage.limit} images used today
+          </span>
+        )}
+        </div>
       </div>
 
       {/* Zoning context indicator */}

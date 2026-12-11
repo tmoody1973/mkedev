@@ -3,10 +3,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import { X, Undo2, Redo2, AlertCircle, Images, Camera, Search, Sparkles, HelpCircle } from 'lucide-react';
 import { useVisualizerStore } from '@/stores';
+import { useDistrictStandards } from '@/hooks/useDistrictStandards';
 import { MODELS } from '@/../convex/lib/models';
 import { VisualizerCanvas } from './VisualizerCanvas';
 import { MaskToolbar } from './MaskToolbar';
 import { ZoningSidebar } from './ZoningSidebar';
+import { OptionsGrid } from './OptionsGrid';
 import { PromptInput } from './PromptInput';
 import { GenerationResult } from './GenerationResult';
 import { ImageCapture } from './ImageCapture';
@@ -19,7 +21,12 @@ import { PromptHelpModal } from './PromptHelpModal';
  * Full-screen modal for capturing images, painting masks, and generating visualizations
  * Supports two top-level modes: Visualize (image generation) and Analyze (site analysis)
  */
-export function SiteVisualizer() {
+export interface SiteVisualizerProps {
+  onRequestStreetView?: () => void;
+  streetViewDisabledReason?: string;
+}
+
+export function SiteVisualizer({ onRequestStreetView, streetViewDisabledReason }: SiteVisualizerProps = {}) {
   const {
     isOpen,
     mode,
@@ -40,14 +47,19 @@ export function SiteVisualizer() {
 
   const [isHelpOpen, setIsHelpOpen] = useState(false);
 
+  useDistrictStandards();
+
   // Handle escape key to close
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Text fields keep every key to themselves, Escape included.
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       if (e.key === 'Escape' && isOpen) {
         closeVisualizer();
       }
-      // Undo/Redo shortcuts
-      if (e.metaKey || e.ctrlKey) {
+      // Undo/Redo steps the paint history, which only exists on the edit screen.
+      if (mode === 'edit' && (e.metaKey || e.ctrlKey)) {
         if (e.key === 'z' && !e.shiftKey) {
           e.preventDefault();
           undo();
@@ -68,7 +80,7 @@ export function SiteVisualizer() {
       document.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = '';
     };
-  }, [isOpen, closeVisualizer, undo, redo]);
+  }, [isOpen, mode, closeVisualizer, undo, redo]);
 
   const handleClose = useCallback(() => {
     closeVisualizer();
@@ -255,7 +267,12 @@ export function SiteVisualizer() {
         {/* Main Content */}
         <main className="flex-1 overflow-hidden">
           {/* Capture Mode */}
-          {mode === 'capture' && <ImageCapture />}
+          {mode === 'capture' && (
+            <ImageCapture
+              onRequestStreetView={onRequestStreetView}
+              streetViewDisabledReason={streetViewDisabledReason}
+            />
+          )}
 
           {/* Edit Mode */}
           {mode === 'edit' && sourceImage && (
@@ -289,7 +306,8 @@ export function SiteVisualizer() {
           )}
 
           {/* Generate Mode (shared for both visualize and analyze) */}
-          {mode === 'generate' && (
+          {mode === 'generate' && !analyzeMode && <OptionsGrid />}
+          {mode === 'generate' && analyzeMode && (
             <div className="h-full flex items-center justify-center">
               <div className="text-center space-y-4">
                 <div className={`animate-spin w-16 h-16 mx-auto border-4 ${analyzeMode ? 'border-sky-500' : 'border-purple-500'} border-t-transparent rounded-full`} />

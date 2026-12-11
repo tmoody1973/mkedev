@@ -61,6 +61,7 @@ const StreetViewModal = dynamic(
 )
 import { matchDocumentUrl } from '@/lib/documentUrls'
 import { useVisualizerStore } from '@/stores'
+import { fitImage } from '@/lib/visualizer/fitImage'
 
 // Dynamic import for Site Visualizer (client-side only - Konva.js needs DOM)
 const SiteVisualizer = dynamic(
@@ -81,6 +82,8 @@ interface StreetViewModalState {
   isOpen: boolean
   address: string
   coordinates: { latitude: number; longitude: number } | [number, number] | null
+  coordinatesAreApproximate?: boolean
+  zoneCode?: string
 }
 
 /**
@@ -106,7 +109,7 @@ export default function HomeContent() {
   const isPersistingRef = useRef(false)
 
   // Map context for flying to locations, capturing screenshots, and markers
-  const { flyTo, captureMapScreenshot, setMarker } = useMap()
+  const { flyTo, captureMapScreenshot, setMarker, map } = useMap()
 
   // Voice session with chat integration
   const handleVoiceChatMessage = useCallback((message: VoiceChatMessage) => {
@@ -163,9 +166,11 @@ export default function HomeContent() {
   // Open Street View modal - handles both coordinate formats
   const openStreetView = useCallback((
     coordinates: { latitude: number; longitude: number } | [number, number],
-    address: string
+    address: string,
+    coordinatesAreApproximate?: boolean,
+    zoneCode?: string
   ) => {
-    setStreetViewModal({ isOpen: true, address, coordinates })
+    setStreetViewModal({ isOpen: true, address, coordinates, coordinatesAreApproximate, zoneCode })
   }, [])
 
   // Close Street View modal
@@ -383,7 +388,6 @@ export default function HomeContent() {
    */
   const handleAddressSelect = useCallback(
     (coordinates: [number, number], address: string) => {
-      console.log('[handleAddressSelect] Called with:', coordinates, address)
 
       // Validate coordinates before flying
       if (!coordinates || !Array.isArray(coordinates) || coordinates.length < 2) {
@@ -402,7 +406,6 @@ export default function HomeContent() {
       // Set marker at the location with address label
       setMarker([lng, lat], address)
       // Fly to the location - use simple flyTo without pitch to avoid Mapbox projection errors
-      console.log('[handleAddressSelect] Flying to:', lng, lat)
       flyTo([lng, lat], 17)
 
       // Send to chat for zoning info
@@ -417,15 +420,32 @@ export default function HomeContent() {
 
 
   // Visualizer store
-  const { openVisualizer, setSourceImage, setZoningContext } = useVisualizerStore()
+  const { openVisualizer, closeVisualizer, addScreenshot, selectScreenshot, setParcelContext, setPendingMapCapture } = useVisualizerStore()
 
+  // Header button: grab the current map view first, then open the capture screen
   const handleVisualizeClick = useCallback(() => {
+    const shot = captureMapScreenshot()
+    const center = map?.getCenter()
+    setPendingMapCapture(shot, center ? [center.lng, center.lat] : null)
     openVisualizer()
-  }, [openVisualizer])
+  }, [captureMapScreenshot, map, setPendingMapCapture, openVisualizer])
+
+  // Street View from the capture screen: needs a selected parcel (its address is geocoded by the modal)
+  const handleRequestStreetView = useCallback(() => {
+    if (!_selectedParcel) return
+    const center = map?.getCenter()
+    closeVisualizer()
+    openStreetView(
+      center ? [center.lng, center.lat] : [-87.9065, 43.0389],
+      _selectedParcel.address,
+      true,
+      _selectedParcel.zoneCode || undefined
+    )
+  }, [_selectedParcel, map, closeVisualizer, openStreetView])
 
   // Handle "Visualize this site" from parcel popup
   // Captures map screenshot and opens visualizer with parcel context
-  const handleParcelVisualize = useCallback((parcel: ParcelData) => {
+  const handleParcelVisualize = useCallback(async (parcel: ParcelData) => {
     // Capture the current map view
     const screenshot = captureMapScreenshot()
     if (!screenshot) {
@@ -435,22 +455,19 @@ export default function HomeContent() {
       return
     }
 
-    // Set the source image with parcel context
-    setSourceImage(screenshot, {
-      parcelId: parcel.taxKey,
+    // Shrink it like every other capture, then record it as a map capture. selectScreenshot
+    // sets the source image, source type 'map' and the zoning district from the zone code.
+    const fitted = await fitImage(screenshot).catch(() => screenshot)
+    const id = addScreenshot(fitted, {
+      sourceType: 'map',
       address: parcel.address,
+      zoneCode: parcel.zoneCode || undefined,
     })
+    selectScreenshot(id)
+    setParcelContext({ parcelId: parcel.taxKey, address: parcel.address })
 
-    // Set zoning context if available
-    if (parcel.zoneCode) {
-      setZoningContext({
-        zoningDistrict: parcel.zoneCode,
-      })
-    }
-
-    // Open the visualizer - it will be in edit mode since we set a source image
-    openVisualizer()
-  }, [captureMapScreenshot, setSourceImage, setZoningContext, openVisualizer])
+    openVisualizer('edit')
+  }, [captureMapScreenshot, addScreenshot, selectScreenshot, setParcelContext, openVisualizer])
 
   const handleSidebarToggle = useCallback(() => {
     setIsSidebarOpen((prev) => !prev)
@@ -588,7 +605,6 @@ export default function HomeContent() {
           setMarker([lng, lat], placeName)
           // Fly immediately with smooth animation
           flyTo([lng, lat], 17, { pitch: 45, duration: 1500 })
-          console.log('Geocoded and flying to:', placeName)
         }
       } catch (error) {
         console.error('Quick geocode failed:', error)
@@ -648,11 +664,9 @@ export default function HomeContent() {
    * Flies to the home on the map and asks the agent for full details.
    */
   const handleHomeSelect = useCallback((home: HomeListItem) => {
-    console.log('[handleHomeSelect] Home selected:', home.address, home.coordinates)
 
     // Fly to the selected home
     if (home.coordinates && Array.isArray(home.coordinates)) {
-      console.log('[handleHomeSelect] Flying to:', home.coordinates)
       flyTo(home.coordinates, 17, {
         pitch: 45,
         duration: 2000,
@@ -678,11 +692,9 @@ export default function HomeContent() {
    * Flies to the property and asks agent for details.
    */
   const handleCommercialPropertySelect = useCallback((property: CommercialPropertyListItem) => {
-    console.log('[handleCommercialPropertySelect] Property selected:', property.address, property.coordinates)
 
     // Fly to the selected property
     if (property.coordinates && Array.isArray(property.coordinates)) {
-      console.log('[handleCommercialPropertySelect] Flying to:', property.coordinates)
       flyTo(property.coordinates, 17, {
         pitch: 45,
         duration: 2000,
@@ -708,11 +720,9 @@ export default function HomeContent() {
    * Flies to the site and asks agent for details.
    */
   const handleDevelopmentSiteSelect = useCallback((site: DevelopmentSiteListItem) => {
-    console.log('[handleDevelopmentSiteSelect] Site selected:', site.address, site.coordinates)
 
     // Fly to the selected site
     if (site.coordinates && Array.isArray(site.coordinates)) {
-      console.log('[handleDevelopmentSiteSelect] Flying to:', site.coordinates)
       flyTo(site.coordinates, 17, {
         pitch: 45,
         duration: 2000,
@@ -738,11 +748,9 @@ export default function HomeContent() {
    * Flies to the lot and asks agent for details.
    */
   const handleVacantLotSelect = useCallback((lot: VacantLotListItem) => {
-    console.log('[handleVacantLotSelect] Lot selected:', lot.address, lot.coordinates)
 
     // Fly to the selected lot
     if (lot.coordinates && Array.isArray(lot.coordinates)) {
-      console.log('[handleVacantLotSelect] Flying to:', lot.coordinates)
       flyTo(lot.coordinates, 17, {
         pitch: 45,
         duration: 2000,
@@ -1562,11 +1570,16 @@ export default function HomeContent() {
             onClose={closeStreetView}
             address={streetViewModal.address}
             coordinates={streetViewModal.coordinates}
+            coordinatesAreApproximate={streetViewModal.coordinatesAreApproximate}
+            zoneCode={streetViewModal.zoneCode}
           />
         )}
 
         {/* AI Site Visualizer - Gemini 3 Pro Image */}
-        <SiteVisualizer />
+        <SiteVisualizer
+          onRequestStreetView={handleRequestStreetView}
+          streetViewDisabledReason={_selectedParcel ? undefined : 'Select a parcel on the map first.'}
+        />
       </SignedIn>
     </>
   )

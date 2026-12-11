@@ -47,6 +47,7 @@ export interface ScreenshotEntry {
   zoneCode?: string;
   coordinates?: [number, number];
   sourceType?: ScreenshotSourceType;
+  zoneCategory?: string;
   timestamp: number;
 }
 
@@ -91,6 +92,28 @@ export interface SiteAnalysisResult {
   modelUsed?: string;
 }
 
+/** One of the parallel render options: waiting, finished with an image, or failed. */
+export type OptionSlot =
+  | { status: 'pending' }
+  | { status: 'done'; image: string }
+  | { status: 'failed'; message: string };
+
+/** Result of the conceptual zoning check on a render. */
+export interface ZoningCheckView {
+  estimatedStories: number | null;
+  heightFits: 'yes' | 'no' | 'unclear';
+  setbacksFit: 'yes' | 'no' | 'unclear';
+  summary: string;
+}
+
+/** Height and setback limits looked up from the zoning code for one district. */
+export interface DistrictStandardsView {
+  maxHeight?: number;
+  maxStories?: number;
+  setbacks?: { front: number; side: number; rear: number };
+  maxFAR?: number;
+}
+
 export interface VisualizerState {
   // Modal state
   isOpen: boolean;
@@ -133,6 +156,19 @@ export interface VisualizerState {
   // Visualization gallery (completed generations)
   visualizations: VisualizationEntry[];
 
+  // Render options, refine steps and zoning check
+  options: OptionSlot[];
+  optionsRunId: number;
+  refineSteps: string[]; // images, oldest first
+  zoningCheck: ZoningCheckView | null;
+  isCheckingZoning: boolean;
+  pendingMapCapture: string | null;
+  pendingMapCenter: [number, number] | null;
+
+  // District standards looked up from the zoning code
+  zoningSources: string[];
+  isLoadingStandards: boolean;
+
   // Analyze mode state
   analyzeMode: boolean;
   analysisResult: SiteAnalysisResult | null;
@@ -140,7 +176,7 @@ export interface VisualizerState {
   analysisError: string | null;
 
   // Actions
-  openVisualizer: () => void;
+  openVisualizer: (mode?: 'capture' | 'edit') => void;
   closeVisualizer: () => void;
   setMode: (mode: VisualizerMode) => void;
 
@@ -161,6 +197,8 @@ export interface VisualizerState {
     coordinates?: [number, number];
   }) => void;
   setZoningContext: (zoning: ZoningContext | null) => void;
+  applyDistrictStandards: (code: string, standards: DistrictStandardsView, sources: string[]) => void;
+  setIsLoadingStandards: (b: boolean) => void;
 
   // Canvas actions
   setActiveTool: (tool: ToolType) => void;
@@ -188,8 +226,21 @@ export interface VisualizerState {
   canUndo: () => boolean;
   canRedo: () => boolean;
 
+  // Option / refine / zoning-check actions
+  startOptions: (count: number) => number;
+  setOption: (index: number, slot: OptionSlot, runId: number) => void;
+  finishOptions: (runId: number) => void;
+  chooseOption: (index: number) => void;
+  pushRefine: (image: string) => void;
+  /** Like pushRefine, but only if the current image is still `fromImage`. Returns whether it pushed. */
+  pushRefineFrom: (fromImage: string, image: string) => boolean;
+  stepBackRefine: () => void;
+  setZoningCheck: (v: ZoningCheckView | null) => void;
+  setIsCheckingZoning: (b: boolean) => void;
+  setPendingMapCapture: (image: string | null, center?: [number, number] | null) => void;
+
   // Screenshot gallery actions
-  addScreenshot: (image: string, context?: { address?: string; zoneCode?: string; coordinates?: [number, number]; sourceType?: ScreenshotSourceType }) => void;
+  addScreenshot: (image: string, context?: { address?: string; zoneCode?: string; zoneCategory?: string; coordinates?: [number, number]; sourceType?: ScreenshotSourceType }) => string;
   removeScreenshot: (id: string) => void;
   selectScreenshot: (id: string) => void;
   clearScreenshots: () => void;
@@ -234,6 +285,15 @@ const initialState = {
   historyIndex: -1,
   screenshots: [] as ScreenshotEntry[],
   visualizations: [] as VisualizationEntry[],
+  options: [] as OptionSlot[],
+  optionsRunId: 0,
+  refineSteps: [] as string[],
+  zoningCheck: null as ZoningCheckView | null,
+  isCheckingZoning: false,
+  pendingMapCapture: null as string | null,
+  pendingMapCenter: null as [number, number] | null,
+  zoningSources: [] as string[],
+  isLoadingStandards: false,
   analyzeMode: false,
   analysisResult: null as SiteAnalysisResult | null,
   isAnalyzing: false,
@@ -246,13 +306,19 @@ export const useVisualizerStore = create<VisualizerState>()(
       ...initialState,
 
       // Modal actions
-      openVisualizer: () => set({ isOpen: true, mode: 'capture' }),
+      // Always 'capture' unless the caller asks for 'edit' AND a source image is set.
+      // The mode is never inferred from leftover state (Escape closes without reset()).
+      openVisualizer: (mode) => set((state) => ({
+        isOpen: true,
+        mode: mode === 'edit' && state.sourceImage ? 'edit' : 'capture',
+      })),
       closeVisualizer: () => set({ isOpen: false, mode: 'idle' }),
       setMode: (mode) => set({ mode }),
 
       // Image actions
       setSourceImage: (image, parcelContext) => set({
         sourceImage: image,
+        maskImage: null, // a mask belongs to one picture; callers that want one set it after
         mode: 'edit',
         ...(parcelContext?.parcelId && { parcelId: parcelContext.parcelId }),
         ...(parcelContext?.address && { address: parcelContext.address }),
@@ -262,6 +328,9 @@ export const useVisualizerStore = create<VisualizerState>()(
       setMaskImage: (mask) => set({ maskImage: mask }),
       setGeneratedImage: (image) => set({
         generatedImage: image,
+        refineSteps: image ? [image] : [],
+        zoningCheck: null,
+        isCheckingZoning: false,
         mode: image ? 'result' : get().mode,
       }),
 
@@ -279,7 +348,24 @@ export const useVisualizerStore = create<VisualizerState>()(
         coordinates: context.coordinates || null,
       }),
 
-      setZoningContext: (zoning) => set({ zoningContext: zoning }),
+      setZoningContext: (zoning) => set({ zoningContext: zoning, zoningSources: [] }),
+
+      // Fills gaps only: a number already on the context (from the map layer) wins.
+      applyDistrictStandards: (code, standards, sources) => set((state) => {
+        const z = state.zoningContext;
+        if (!z || z.zoningDistrict !== code) return state;
+        const fill: Partial<ZoningContext> = {};
+        if (z.maxHeight === undefined && standards.maxHeight !== undefined) fill.maxHeight = standards.maxHeight;
+        if (z.maxStories === undefined && standards.maxStories !== undefined) fill.maxStories = standards.maxStories;
+        if (z.setbacks === undefined && standards.setbacks !== undefined) fill.setbacks = standards.setbacks;
+        if (z.maxFAR === undefined && standards.maxFAR !== undefined) fill.maxFAR = standards.maxFAR;
+        const found = Object.values(standards).some((v) => v !== undefined);
+        return {
+          zoningContext: { ...z, ...fill },
+          zoningSources: found ? sources : [],
+        };
+      }),
+      setIsLoadingStandards: (b) => set({ isLoadingStandards: b }),
 
       // Canvas actions
       setActiveTool: (tool) => set({ activeTool: tool }),
@@ -354,6 +440,66 @@ export const useVisualizerStore = create<VisualizerState>()(
       canUndo: () => get().historyIndex > 0,
       canRedo: () => get().historyIndex < get().history.length - 1,
 
+      // Option / refine / zoning-check actions
+      startOptions: (count) => {
+        const runId = get().optionsRunId + 1;
+        set({
+          options: Array.from({ length: count }, (): OptionSlot => ({ status: 'pending' })),
+          optionsRunId: runId,
+          mode: 'generate',
+          refineSteps: [],
+          zoningCheck: null,
+        });
+        return runId;
+      },
+
+      // Results from a run that is no longer current (new run, or reset) are dropped.
+      setOption: (index, slot, runId) => set((state) => (
+        runId !== state.optionsRunId
+          ? state
+          : { options: state.options.map((o, i) => (i === index ? slot : o)) }
+      )),
+
+      finishOptions: (runId) => set((state) => (
+        runId !== state.optionsRunId ? state : { isGenerating: false }
+      )),
+
+      chooseOption: (index) => {
+        const slot = get().options[index];
+        if (!slot || slot.status !== 'done') return;
+        set({ generatedImage: slot.image, refineSteps: [slot.image], zoningCheck: null, mode: 'result' });
+      },
+
+      pushRefine: (image) => set((state) => ({
+        refineSteps: [...state.refineSteps, image],
+        generatedImage: image,
+        zoningCheck: null,
+      })),
+
+      pushRefineFrom: (fromImage, image) => {
+        if (get().generatedImage !== fromImage) return false;
+        get().pushRefine(image);
+        return true;
+      },
+
+      stepBackRefine: () => {
+        const { refineSteps } = get();
+        if (refineSteps.length <= 1) return;
+        const next = refineSteps.slice(0, -1);
+        set({
+          refineSteps: next,
+          generatedImage: next[next.length - 1],
+          zoningCheck: null,
+        });
+      },
+
+      setZoningCheck: (v) => set({ zoningCheck: v }),
+      setIsCheckingZoning: (b) => set({ isCheckingZoning: b }),
+      setPendingMapCapture: (image, center = null) => set({
+        pendingMapCapture: image,
+        pendingMapCenter: center,
+      }),
+
       // Screenshot gallery actions
       addScreenshot: (image, context) => {
         const newScreenshot: ScreenshotEntry = {
@@ -361,6 +507,7 @@ export const useVisualizerStore = create<VisualizerState>()(
           image,
           address: context?.address,
           zoneCode: context?.zoneCode,
+          zoneCategory: context?.zoneCategory,
           coordinates: context?.coordinates,
           sourceType: context?.sourceType,
           timestamp: Date.now(),
@@ -368,6 +515,7 @@ export const useVisualizerStore = create<VisualizerState>()(
         set((state) => ({
           screenshots: [newScreenshot, ...state.screenshots].slice(0, 20), // Keep max 20
         }));
+        return newScreenshot.id;
       },
 
       removeScreenshot: (id) => {
@@ -381,11 +529,13 @@ export const useVisualizerStore = create<VisualizerState>()(
         if (screenshot) {
           set({
             sourceImage: screenshot.image,
+            maskImage: null,
             address: screenshot.address || null,
             coordinates: screenshot.coordinates || null,
             zoningContext: screenshot.zoneCode
-              ? { zoningDistrict: screenshot.zoneCode }
+              ? { zoningDistrict: screenshot.zoneCode, zoningCategory: screenshot.zoneCategory }
               : null,
+            zoningSources: [],
             sourceType: screenshot.sourceType || null,
             mode: 'edit',
           });
@@ -429,6 +579,9 @@ export const useVisualizerStore = create<VisualizerState>()(
           set({
             sourceImage: visualization.sourceImage,
             generatedImage: visualization.generatedImage,
+            refineSteps: [visualization.generatedImage],
+            zoningCheck: null,
+            zoningSources: [],
             maskImage: visualization.maskImage || null,
             prompt: visualization.prompt,
             address: visualization.address || null,
@@ -456,19 +609,24 @@ export const useVisualizerStore = create<VisualizerState>()(
       setAnalysisError: (error) => set({ analysisError: error }),
 
       // Reset
-      reset: () => set(initialState),
+      // Keeps in-session captures and renders; closing the visualizer must not erase them.
+      reset: () => set((state) => ({
+        ...initialState,
+        optionsRunId: state.optionsRunId + 1, // never back to 0: orphans any in-flight run
+        screenshots: state.screenshots,
+        visualizations: state.visualizations,
+        brushSize: state.brushSize,
+        activeTool: state.activeTool,
+      })),
     }),
     {
       name: 'mkedev-visualizer',
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({
-        // Persist tool preferences
+        // Tool preferences only. Captures and renders stay in memory for the session:
+        // at 2048 px they would blow the ~5 MB local-storage quota.
         brushSize: state.brushSize,
         activeTool: state.activeTool,
-        // Persist screenshots gallery (limit to 10 most recent to manage size)
-        screenshots: state.screenshots.slice(0, 10),
-        // Persist visualizations gallery (limit to 20 most recent)
-        visualizations: state.visualizations.slice(0, 20),
       }),
     }
   )

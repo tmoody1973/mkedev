@@ -5,3 +5,5 @@ export { ZoningSidebar } from './ZoningSidebar';
 export { PromptInput } from './PromptInput';
 export { GenerationResult } from './GenerationResult';
 export { ImageCapture } from './ImageCapture';
+export { RefineBox } from './RefineBox';
+export { ZoningCheckCard } from './ZoningCheckCard';

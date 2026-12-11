@@ -4,10 +4,7 @@ import { useCallback, useState, useRef } from 'react'
 import { Camera, Check, Loader2 } from 'lucide-react'
 import { useMap } from '@/contexts/MapContext'
 import { useVisualizerStore } from '@/stores'
-
-// ESRI endpoint for zoning queries
-const ESRI_ZONING_URL =
-  'https://milwaukeemaps.milwaukee.gov/arcgis/rest/services/planning/zoning/MapServer/11/query'
+import { lookupMapContext } from '@/lib/visualizer/mapContext'
 
 /**
  * Floating button on the map for taking screenshots.
@@ -44,49 +41,14 @@ export function MapScreenshotButton() {
       const lng = center.lng
       const lat = center.lat
 
-      // 3. Reverse geocode to get address (Mapbox)
-      let address: string | undefined
-      try {
-        const mapboxToken = process.env.NEXT_PUBLIC_MAPBOX_TOKEN
-        if (mapboxToken) {
-          const geocodeResponse = await fetch(
-            `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?access_token=${mapboxToken}&types=address,poi&limit=1`
-          )
-          const geocodeData = await geocodeResponse.json()
-          if (geocodeData.features?.length > 0) {
-            address = geocodeData.features[0].place_name
-          }
-        }
-      } catch (err) {
-        console.warn('Reverse geocoding failed:', err)
-      }
+      // 3. Look up address and zoning at the centre
+      const { address, zoneCode, zoneCategory } = await lookupMapContext(lng, lat)
 
-      // 4. Query zoning at point (Milwaukee ESRI)
-      let zoneCode: string | undefined
-      try {
-        const params = new URLSearchParams({
-          geometry: `${lng},${lat}`,
-          geometryType: 'esriGeometryPoint',
-          inSR: '4326',
-          spatialRel: 'esriSpatialRelIntersects',
-          outFields: 'Zoning,ZoningCategory',
-          returnGeometry: 'false',
-          f: 'json',
-        })
-        const zoningResponse = await fetch(`${ESRI_ZONING_URL}?${params}`)
-        const zoningData = await zoningResponse.json()
-        if (zoningData.features?.length > 0) {
-          const attrs = zoningData.features[0].attributes
-          zoneCode = attrs.Zoning || attrs.ZONING
-        }
-      } catch (err) {
-        console.warn('Zoning query failed:', err)
-      }
-
-      // 5. Save screenshot with context
+      // 4. Save screenshot with context
       addScreenshot(screenshot, {
         address,
         zoneCode,
+        zoneCategory,
         coordinates: [lng, lat],
         sourceType: 'map',
       })

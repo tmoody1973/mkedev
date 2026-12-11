@@ -1,6 +1,8 @@
-import { v } from "convex/values";
+import { v, ConvexError } from "convex/values";
 import { action } from "../_generated/server";
-import { MODELS } from "../lib/models";
+import { internal } from "../_generated/api";
+import { MODELS, IMAGE_LIMITS } from "../lib/models";
+import { chicagoDay, type CapVerdict } from "../lib/imageCap";
 import {
   callGemini,
   toConvexError,
@@ -8,6 +10,7 @@ import {
   type GeminiPart,
   type GeminiResponseJson,
 } from "../lib/geminiClient";
+import { buildEnhancedPrompt, buildRefinePrompt } from "./prompts";
 
 // =============================================================================
 // Site Visualization Generation - Nano Banana 3
@@ -17,13 +20,8 @@ import {
 const RETRIES_PER_MODEL = 3;
 const BASE_DELAY_MS = 3000;
 
-// Output resolution requested from the image model ("1K" = 1024px long side).
-const IMAGE_OUTPUT_SIZE = "1K";
-
-
 // Zoning context type
-const zoningContextValidator = v.optional(
-  v.object({
+export const zoningContextObject = v.object({
     zoningDistrict: v.optional(v.string()),
     zoningCategory: v.optional(v.string()),
     maxHeight: v.optional(v.number()),
@@ -47,201 +45,117 @@ const zoningContextValidator = v.optional(
         depth: v.number(),  // feet
       })
     ),
-  })
-);
+});
+const zoningContextValidator = v.optional(zoningContextObject);
 
-// Milwaukee standard dimensions for scale reference
-const MILWAUKEE_SCALE_REFERENCES = {
-  // Standard Milwaukee residential lot (varies by neighborhood)
-  typicalResidentialLotWidth: 40, // feet (30-50ft typical)
-  typicalResidentialLotDepth: 120, // feet (100-150ft typical)
-  // Street widths
-  residentialStreetWidth: 66, // feet (standard right-of-way)
-  arterialStreetWidth: 80, // feet
-  alleywayWidth: 16, // feet
-  // Building references
-  typicalStoryHeight: 10, // feet per story (residential)
-  commercialStoryHeight: 12, // feet per story (commercial)
-  singleFamilyHomeWidth: 25, // feet (typical narrow lot home)
-  // Infrastructure
-  sidewalkWidth: 5, // feet
-  parkingSpaceWidth: 9, // feet
-  parkingSpaceLength: 18, // feet
+// Same sampling and 2K output for every image call. Without imageSize the output
+// matches the input size (a 512px upload came back 512px).
+// No maxOutputTokens: Nano Banana 3 answers 400 "max_output_tokens is not supported for this model".
+const GENERATION_CONFIG = {
+  temperature: 0.7,
+  topP: 0.9,
+  responseModalities: ["TEXT", "IMAGE"],
+  imageConfig: { imageSize: IMAGE_LIMITS.outputSize },
 };
 
 /**
- * Estimate lot dimensions from square footage.
- * Uses common Milwaukee lot aspect ratios (typically 1:3 for residential).
+ * Sign-in check, then reserve a daily slot, then run the model call.
+ * A failed call gives the slot back, so only successful images count.
+ * Pure (no Convex runtime) so tests can load it.
  */
-function estimateLotDimensions(sqFt: number): { width: number; depth: number } {
-  // Milwaukee residential lots typically have 1:3 width-to-depth ratio
-  // For a 4800 sq ft lot, that's about 40ft x 120ft
-  const aspectRatio = 3; // depth = 3x width
-  const width = Math.sqrt(sqFt / aspectRatio);
-  const depth = width * aspectRatio;
-  return {
-    width: Math.round(width),
-    depth: Math.round(depth),
-  };
+export async function runCapped<T>(deps: {
+  userId: string | null;
+  reserve: () => Promise<CapVerdict>;
+  release: () => Promise<void>;
+  call: () => Promise<T>;
+}): Promise<T> {
+  if (!deps.userId) {
+    throw new ConvexError({ kind: "bad_key", message: "Please sign in to use the visualizer." });
+  }
+  const verdict = await deps.reserve();
+  if (!verdict.ok) {
+    throw new ConvexError({ kind: "rate_limited", message: verdict.message });
+  }
+  try {
+    return await deps.call();
+  } catch (error) {
+    try {
+      await deps.release();
+    } catch (releaseError) {
+      console.error("Could not give the daily slot back:", releaseError);
+    }
+    throw error;
+  }
 }
 
+interface ImageReply {
+  generatedImageBase64: string;
+  responseText: string;
+  modelUsed: string;
+}
+
+interface GenerateResult {
+  success: true;
+  generatedImageBase64: string | null;
+  enhancedPrompt: string;
+  responseText: string;
+  generationTimeMs: number;
+  modelUsed: string;
+}
+
+interface RefineResult {
+  success: true;
+  generatedImageBase64: string | null;
+  generationTimeMs: number;
+  modelUsed: string;
+}
+
+type InlinePart = { inlineData: { mimeType: string; data: string } };
+
 /**
- * Build zoning-aware prompt for image generation.
- * Injects zoning constraints and real-world scale references to ensure
- * accurate, proportional visualizations.
+ * One image-model call. Retry, fallback model and plain-English errors live in the
+ * shared caller. A reply only counts if the first candidate holds an image part;
+ * anything else throws so the caller's slot is released.
  */
-function buildEnhancedPrompt(
-  userPrompt: string,
-  zoningContext?: {
-    zoningDistrict?: string;
-    zoningCategory?: string;
-    maxHeight?: number;
-    maxStories?: number;
-    setbacks?: { front: number; side: number; rear: number };
-    maxFAR?: number;
-    overlayZones?: string[];
-    historicDistrict?: boolean;
-    neighborhood?: string;
-    lotSizeSqFt?: number;
-    lotDimensions?: { width: number; depth: number };
-  },
-  address?: string,
-  maskDescription?: string,
-  viewType?: 'aerial' | 'street' | 'unknown'
-): string {
-  const parts: string[] = [];
-
-  // Calculate or use provided lot dimensions
-  let lotDims = zoningContext?.lotDimensions;
-  if (!lotDims && zoningContext?.lotSizeSqFt) {
-    lotDims = estimateLotDimensions(zoningContext.lotSizeSqFt);
-  }
-
-  // View/Scale context - CRITICAL for proper generation
-  parts.push("IMAGE CONTEXT:");
-  if (viewType === 'aerial') {
-    parts.push("- View Type: Aerial/satellite view from above");
-    parts.push("- Scale: Buildings should appear as they would from above, showing rooftops");
-  } else if (viewType === 'street') {
-    parts.push("- View Type: Street-level perspective view");
-    parts.push("- Scale: Buildings should appear at human scale, showing facades");
-  } else {
-    parts.push("- View Type: Map screenshot - treat as aerial/birds-eye view");
-    parts.push("- Scale: Match the scale of existing buildings visible in the image");
-  }
-
-  // REAL-WORLD SCALE REFERENCES - CRITICAL for accurate proportions
-  parts.push("\nSCALE REFERENCE (use these measurements for accurate proportions):");
-
-  if (lotDims) {
-    parts.push(`- LOT SIZE: ${lotDims.width}ft wide x ${lotDims.depth}ft deep (${zoningContext?.lotSizeSqFt ? `${zoningContext.lotSizeSqFt.toLocaleString()} sq ft` : `~${lotDims.width * lotDims.depth} sq ft`})`);
-  }
-
-  // Standard Milwaukee measurements
-  parts.push(`- STREET WIDTH: ${MILWAUKEE_SCALE_REFERENCES.residentialStreetWidth}ft (standard Milwaukee residential street)`);
-  parts.push(`- SIDEWALK: ${MILWAUKEE_SCALE_REFERENCES.sidewalkWidth}ft wide`);
-  parts.push(`- STORY HEIGHT: ${MILWAUKEE_SCALE_REFERENCES.typicalStoryHeight}-${MILWAUKEE_SCALE_REFERENCES.commercialStoryHeight}ft per floor`);
-
-  if (zoningContext?.maxHeight) {
-    const estimatedStories = Math.floor(zoningContext.maxHeight / MILWAUKEE_SCALE_REFERENCES.typicalStoryHeight);
-    parts.push(`- MAX BUILDING: ${zoningContext.maxHeight}ft tall (~${estimatedStories} stories)`);
-  }
-
-  // Site context
-  parts.push("\nSITE CONTEXT:");
-  if (address) {
-    parts.push(`- Address: ${address}, Milwaukee, WI`);
-  }
-  if (zoningContext?.neighborhood) {
-    parts.push(`- Neighborhood: ${zoningContext.neighborhood}`);
-  }
-
-  // Mask/Edit region - CRITICAL for telling Gemini WHERE to modify
-  if (maskDescription) {
-    parts.push("\nEDIT REGION:");
-    parts.push(`- Modify ONLY ${maskDescription}`);
-    parts.push("- Keep all other areas of the image EXACTLY as they are");
-    parts.push("- The second image shows the mask: white areas = MODIFY, black areas = KEEP UNCHANGED");
-  }
-
-  // Zoning constraints
-  if (zoningContext) {
-    parts.push("\nZONING CONSTRAINTS (generated image MUST comply):");
-
-    if (zoningContext.zoningDistrict) {
-      const category = zoningContext.zoningCategory
-        ? ` (${zoningContext.zoningCategory})`
-        : "";
-      parts.push(`- Zoning District: ${zoningContext.zoningDistrict}${category}`);
+async function callImageModel(parts: Array<InlinePart | { text: string }>): Promise<ImageReply> {
+  let reply: Awaited<ReturnType<typeof callGemini>>;
+  try {
+    reply = await callGemini({
+      pair: MODELS.image,
+      body: { contents: [{ parts }], generationConfig: GENERATION_CONFIG },
+      retriesPerModel: RETRIES_PER_MODEL,
+      baseDelayMs: BASE_DELAY_MS,
+      accept: (json: GeminiResponseJson) =>
+        (json.candidates?.[0]?.content?.parts ?? []).some((p: GeminiPart) => !!p.inlineData),
+    });
+  } catch (error) {
+    if (error instanceof GeminiCallError) {
+      console.error(error.failure.detail);
+    } else {
+      console.error(error);
     }
+    throw toConvexError(error);
+  }
 
-    if (zoningContext.maxHeight) {
-      parts.push(`- Maximum Height: ${zoningContext.maxHeight} feet`);
-    }
-
-    if (zoningContext.maxStories) {
-      parts.push(`- Maximum Stories: ${zoningContext.maxStories}`);
-    }
-
-    if (zoningContext.setbacks) {
-      parts.push(`- Setbacks: Front ${zoningContext.setbacks.front}ft, Side ${zoningContext.setbacks.side}ft, Rear ${zoningContext.setbacks.rear}ft`);
-      // Calculate buildable area
-      if (lotDims) {
-        const buildableWidth = lotDims.width - (zoningContext.setbacks.side * 2);
-        const buildableDepth = lotDims.depth - zoningContext.setbacks.front - zoningContext.setbacks.rear;
-        parts.push(`- Buildable Footprint: ~${buildableWidth}ft x ${buildableDepth}ft (${Math.round(buildableWidth * buildableDepth).toLocaleString()} sq ft)`);
-      }
-    }
-
-    if (zoningContext.maxFAR) {
-      parts.push(`- Floor Area Ratio (FAR): ${zoningContext.maxFAR}`);
-      // Calculate max building area
-      if (zoningContext.lotSizeSqFt) {
-        const maxBuildingArea = Math.round(zoningContext.lotSizeSqFt * zoningContext.maxFAR);
-        parts.push(`- Max Total Floor Area: ${maxBuildingArea.toLocaleString()} sq ft`);
-      }
-    }
-
-    if (zoningContext.overlayZones && zoningContext.overlayZones.length > 0) {
-      parts.push(`- Overlay Zones: ${zoningContext.overlayZones.join(", ")}`);
-    }
-
-    if (zoningContext.historicDistrict) {
-      parts.push("- Historic District: Yes - must be architecturally compatible with surrounding historic buildings");
+  let generatedImageBase64: string | null = null;
+  let responseText = "";
+  for (const part of reply.json.candidates?.[0]?.content?.parts ?? []) {
+    if (part.inlineData) {
+      generatedImageBase64 = `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
+    } else if (part.text) {
+      responseText = part.text;
     }
   }
-
-  // Architectural context with scale instructions
-  parts.push("\nARCHITECTURAL CONTEXT:");
-  parts.push("- Milwaukee urban context");
-  parts.push("- CRITICAL: Use the SCALE REFERENCE measurements above for accurate proportions");
-  parts.push("- A typical Milwaukee house is 25-30ft wide on a 40ft lot");
-  parts.push("- Streets in the image are approximately 66ft wide (curb to curb)");
-  parts.push("- Use parked cars as scale reference (approximately 15ft long, 6ft wide)");
-  parts.push("- Match the EXACT scale of surrounding buildings in the image");
-
-  // User request
-  parts.push("\nUSER REQUEST:");
-  parts.push(userPrompt);
-
-  // Generation instructions with scale emphasis
-  parts.push("\nGENERATION INSTRUCTIONS:");
-  parts.push("Generate a photorealistic architectural visualization that:");
-  parts.push("1. ONLY modifies the specified edit region (masked area)");
-  parts.push("2. Preserves ALL existing buildings, streets, and features outside the mask");
-  parts.push("3. Matches the EXACT perspective and lighting of the source image");
-  parts.push("4. Uses ACCURATE PROPORTIONS based on the scale references provided");
-  parts.push("5. Ensures buildings match real-world dimensions (not oversized or undersized)");
-  parts.push("6. Blends seamlessly with the surrounding context");
-  parts.push("7. Complies with all zoning constraints listed above");
-  parts.push("8. If showing a building, ensure it fits within the lot dimensions specified");
-
-  return parts.join("\n");
+  if (!generatedImageBase64) {
+    throw toConvexError(new Error("Image model replied without an image"));
+  }
+  return { generatedImageBase64, responseText, modelUsed: reply.modelUsed.id };
 }
 
 /**
  * Generate a site visualization on Nano Banana 3.
  * Supports both full image generation and masked inpainting.
+ * Requires sign-in and counts against the daily image cap.
  */
 export const generate = action({
   args: {
@@ -257,9 +171,12 @@ export const generate = action({
       v.literal("upload")
     )),
     maskDescription: v.optional(v.string()), // Client-side description of mask location
+    variation: v.optional(v.number()), // 0 (or absent), 1, 2: asks for a different design
   },
-  handler: async (_ctx, args) => {
+  handler: async (ctx, args): Promise<GenerateResult> => {
     const startTime = Date.now();
+    const userId = (await ctx.auth.getUserIdentity())?.subject ?? null;
+    const day = chicagoDay(Date.now());
 
     // Determine view type based on source
     const viewType = args.sourceType === 'street_view' ? 'street' :
@@ -274,94 +191,90 @@ export const generate = action({
       viewType
     );
 
-
-    // Prepare image parts for multimodal request
-    const imageParts: Array<{ inlineData: { mimeType: string; data: string } }> = [];
-
-    // Add source image
-    const sourceImageData = args.sourceImageBase64.replace(/^data:image\/\w+;base64,/, "");
-    imageParts.push({
-      inlineData: {
-        mimeType: "image/png",
-        data: sourceImageData,
+    // Prepare image parts for multimodal request: source image, then optional mask
+    const sourceMime = /^data:(image\/[\w.+-]+);base64,/.exec(args.sourceImageBase64)?.[1] ?? "image/png";
+    const imageParts: InlinePart[] = [
+      {
+        inlineData: {
+          mimeType: sourceMime,
+          data: args.sourceImageBase64.replace(/^data:image\/\w+;base64,/, ""),
+        },
       },
-    });
-
-    // Add mask if provided (for inpainting)
+    ];
     if (args.maskImageBase64) {
-      const maskImageData = args.maskImageBase64.replace(/^data:image\/\w+;base64,/, "");
       imageParts.push({
         inlineData: {
           mimeType: "image/png",
-          data: maskImageData,
+          data: args.maskImageBase64.replace(/^data:image\/\w+;base64,/, ""),
         },
       });
     }
 
-    // Build request body for the image model
-    const requestBody = {
-      contents: [
-        {
-          parts: [
-            ...imageParts,
-            {
-              text: args.maskImageBase64
-                ? `I have provided a source image and a mask image (white areas indicate regions to modify). ${enhancedPrompt}`
-                : `I have provided a reference image of a site. ${enhancedPrompt}`,
-            },
-          ],
-        },
-      ],
-      generationConfig: {
-        temperature: 0.7,
-        topP: 0.9,
-        // No maxOutputTokens: Nano Banana 3 answers 400 "max_output_tokens is not supported for this model"
-        // Enable image generation mode
-        responseModalities: ["TEXT", "IMAGE"],
-        // Without this the output matches the input size (a 512px upload came back 512px).
-        imageConfig: { imageSize: IMAGE_OUTPUT_SIZE },
+    const variationNote =
+      args.variation === 1 || args.variation === 2
+        ? `\nThis is alternative ${args.variation + 1} of 3: make a clearly different design from the others (different massing, materials or roofline).`
+        : "";
+    const text =
+      (args.maskImageBase64
+        ? `I have provided a source image and a mask image (white areas indicate regions to modify). ${enhancedPrompt}`
+        : `I have provided a reference image of a site. ${enhancedPrompt}`) + variationNote;
+
+    const reply = await runCapped({
+      userId,
+      reserve: () => ctx.runMutation(internal.visualization.usage.reserve, { userId: userId ?? "" }),
+      release: async () => {
+        await ctx.runMutation(internal.visualization.usage.release, { userId: userId ?? "", day });
       },
-    };
-
-    // Retry, fallback model and plain-English errors live in the shared caller.
-    // A reply only counts if the first candidate holds an image part.
-    let reply: Awaited<ReturnType<typeof callGemini>>;
-    try {
-      reply = await callGemini({
-        pair: MODELS.image,
-        body: requestBody,
-        retriesPerModel: RETRIES_PER_MODEL,
-        baseDelayMs: BASE_DELAY_MS,
-        accept: (json: GeminiResponseJson) =>
-          (json.candidates?.[0]?.content?.parts ?? []).some((p: GeminiPart) => !!p.inlineData),
-      });
-    } catch (error) {
-      if (error instanceof GeminiCallError) {
-        console.error(error.failure.detail);
-      } else {
-        console.error(error);
-      }
-      throw toConvexError(error);
-    }
-
-    // Extract the generated image and any text from the first candidate
-    let generatedImageBase64: string | null = null;
-    let responseText = "";
-    for (const part of reply.json.candidates?.[0]?.content?.parts ?? []) {
-      if (part.inlineData) {
-        generatedImageBase64 = `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
-      } else if (part.text) {
-        responseText = part.text;
-      }
-    }
+      call: () => callImageModel([...imageParts, { text }]),
+    });
 
     return {
       success: true,
-      generatedImageBase64,
+      generatedImageBase64: reply.generatedImageBase64,
       enhancedPrompt,
-      responseText,
+      responseText: reply.responseText,
       generationTimeMs: Date.now() - startTime,
-      modelUsed: reply.modelUsed.id,
+      modelUsed: reply.modelUsed,
+    };
+  },
+});
+
+/**
+ * Refine a chosen image: resend it with one instruction, no conversation state.
+ * Requires sign-in and counts against the daily image cap.
+ */
+export const refine = action({
+  args: {
+    imageBase64: v.string(),
+    instruction: v.string(),
+  },
+  handler: async (ctx, args): Promise<RefineResult> => {
+    const startTime = Date.now();
+    const userId = (await ctx.auth.getUserIdentity())?.subject ?? null;
+    const day = chicagoDay(Date.now());
+
+    const mimeType = /^data:(image\/[\w.+-]+);base64,/.exec(args.imageBase64)?.[1] ?? "image/jpeg";
+    const data = args.imageBase64.replace(/^data:image\/[\w.+-]+;base64,/, "");
+
+    if (!args.instruction.trim()) {
+      throw new ConvexError({ kind: "unknown", message: "Type what to change first." });
+    }
+
+    const reply = await runCapped({
+      userId,
+      reserve: () => ctx.runMutation(internal.visualization.usage.reserve, { userId: userId ?? "" }),
+      release: async () => {
+        await ctx.runMutation(internal.visualization.usage.release, { userId: userId ?? "", day });
+      },
+      call: () =>
+        callImageModel([{ inlineData: { mimeType, data } }, { text: buildRefinePrompt(args.instruction) }]),
+    });
+
+    return {
+      success: true,
+      generatedImageBase64: reply.generatedImageBase64,
+      generationTimeMs: Date.now() - startTime,
+      modelUsed: reply.modelUsed,
     };
   },
 });
