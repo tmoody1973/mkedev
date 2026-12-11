@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ParcelRecord } from '@/lib/site-study/types'
 import { ringArea } from '@/lib/site-study/geometry'
 
@@ -8,9 +8,11 @@ vi.mock('@/lib/site-study/parcelRecord', () => ({ fetchParcelRecord: vi.fn() }))
 import { fetchParcelRecord } from '@/lib/site-study/parcelRecord'
 import { installMemoryStorage, type MemoryStorage } from '@/lib/site-study/__tests__/memoryStorage'
 import {
+  CLOSE_FALLBACK_MS,
   closeStudyThen,
   resetSiteStudyStore,
   selectDerived,
+  signalStudyCameraRestored,
   useDerivedStudy,
   useSiteStudyStore,
 } from '../siteStudyStore'
@@ -536,21 +538,58 @@ describe('lot area source', () => {
 })
 
 describe('closeStudyThen', () => {
-  it('closes an open study first, then runs the handler with its arguments', () => {
-    useSiteStudyStore.setState({ isOpen: true, status: 'ready' })
-    const seen: boolean[] = []
-    const handler = vi.fn((x: string) => {
-      seen.push(get().isOpen)
-      return x
-    })
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+  const open = (): void => useSiteStudyStore.setState({ isOpen: true, status: 'ready' })
+
+  it('runs the handler at once, synchronously, when no study is open', () => {
+    const handler = vi.fn()
     closeStudyThen(handler)('lot')
+    expect(handler).toHaveBeenCalledTimes(1)
     expect(handler).toHaveBeenCalledWith('lot')
-    expect(seen).toEqual([false])
+    expect(get().isOpen).toBe(false)
   })
 
-  it('just runs the handler when no study is open', () => {
-    const handler = vi.fn(() => 7)
-    expect(closeStudyThen(handler)()).toBe(7)
+  it('closes an open study but holds the handler until the camera restore is signalled', () => {
+    open()
+    const handler = vi.fn()
+    closeStudyThen(handler)('lot')
     expect(get().isOpen).toBe(false)
+    expect(handler).not.toHaveBeenCalled()
+    signalStudyCameraRestored()
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(handler).toHaveBeenCalledWith('lot')
+  })
+
+  it('runs the handler once after the fallback timeout when no signal arrives', () => {
+    open()
+    const handler = vi.fn()
+    closeStudyThen(handler)()
+    vi.advanceTimersByTime(CLOSE_FALLBACK_MS - 1)
+    expect(handler).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(handler).toHaveBeenCalledTimes(1)
+    signalStudyCameraRestored()
+    vi.advanceTimersByTime(CLOSE_FALLBACK_MS)
+    expect(handler).toHaveBeenCalledTimes(1)
+  })
+
+  it('runs the handler once however many times the signal fires', () => {
+    open()
+    const handler = vi.fn()
+    closeStudyThen(handler)()
+    signalStudyCameraRestored()
+    signalStudyCameraRestored()
+    vi.advanceTimersByTime(CLOSE_FALLBACK_MS)
+    expect(handler).toHaveBeenCalledTimes(1)
+  })
+
+  it('still runs the handler if the study is reopened before the signal', () => {
+    open()
+    const handler = vi.fn()
+    closeStudyThen(handler)()
+    open()
+    signalStudyCameraRestored()
+    expect(handler).toHaveBeenCalledTimes(1)
   })
 })

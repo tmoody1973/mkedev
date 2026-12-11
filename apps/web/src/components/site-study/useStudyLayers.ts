@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react'
 import type { AnyLayer, GeoJSONSource, LngLatLike, Map as MapboxMap } from 'mapbox-gl'
 import { useMap } from '@/contexts/MapContext'
-import { useDerivedStudy, useSiteStudyStore, type DerivedStudy } from '@/stores/siteStudyStore'
+import { signalStudyCameraRestored, useDerivedStudy, useSiteStudyStore, type DerivedStudy } from '@/stores/siteStudyStore'
 import { frontEdgeLines, lotOutline, piecesToFeatureCollection } from './studyFeatures'
 
 export const STUDY_IDS = {
@@ -24,6 +24,7 @@ const FIT_PADDING = 80
 const FIT_MAX_ZOOM = 17.5
 const SETTLE_MS = 16 // lets MapContainer's own style.load handler start its flyTo first
 const NOT_READY = /not done loading|not loaded|style is not/i
+const RESTORE_EASE_MS = 800
 const SAFETY_MS = 2500 // run the camera move anyway if the app's animation never reports moveend
 
 /**
@@ -258,27 +259,55 @@ export function useStudyLayers(): void {
     return runAfterAppCamera(map, fit)
   }, [map, active, record])
 
-  // Close: strip layers, restore mode and camera.
+  // Close: strip layers, restore mode and camera, then tell closeStudyThen the camera is free.
   useEffect(() => {
-    if (!map || isOpen || !remembered.current) return
+    if (!map || isOpen) return
+    if (!remembered.current) {
+      signalStudyCameraRestored() // nothing to restore
+      return
+    }
     const prev = remembered.current
     removeStudyLayers(map)
+    let cancelEaseWait: (() => void) | undefined
+    // Done = the ease ended (moveend), or a hair over its duration if moveend never comes.
+    const target = map
+    const signalWhenEaseEnds = (): (() => void) => {
+      const finish = (): void => {
+        cleanup()
+        signalStudyCameraRestored()
+      }
+      const timer = setTimeout(finish, RESTORE_EASE_MS + 100)
+      function cleanup(): void {
+        clearTimeout(timer)
+        target.off('moveend', finish)
+      }
+      target.once('moveend', finish) // after easeTo, so an interrupted move's moveend is not mistaken for ours
+      return cleanup
+    }
     // Forget the view only once the restore has run, so a reopen before then keeps the original.
     const restoreCamera = (): void => {
       remembered.current = null
       try {
-        map.easeTo({ center: prev.center, zoom: prev.zoom, pitch: prev.pitch, bearing: prev.bearing, duration: 800 })
+        map.easeTo({ center: prev.center, zoom: prev.zoom, pitch: prev.pitch, bearing: prev.bearing, duration: RESTORE_EASE_MS })
       } catch (error) {
         console.warn('[site-study] could not restore the camera', error)
+        signalStudyCameraRestored()
+        return
       }
+      cancelEaseWait = signalWhenEaseEnds()
     }
+    let cancelAppWait: (() => void) | undefined
     if (modeRef.current.is3DMode === prev.was3D) {
       restoreCamera()
-      return
+    } else {
+      // The style swap runs MapContainer's own camera animation on style.load; restore after it.
+      modeRef.current.setIs3DMode(prev.was3D)
+      cancelAppWait = runAfterAppCamera(map, restoreCamera)
     }
-    // The style swap runs MapContainer's own camera animation on style.load; restore after it.
-    modeRef.current.setIs3DMode(prev.was3D)
-    return runAfterAppCamera(map, restoreCamera)
+    return () => {
+      cancelAppWait?.()
+      cancelEaseWait?.()
+    }
   }, [map, isOpen])
 
   // Unmount: never leave layers behind or the user's saved 2D/3D preference changed.
@@ -289,6 +318,7 @@ export function useStudyLayers(): void {
       const prev = remembered.current
       remembered.current = null
       if (prev) modeRef.current.setIs3DMode(prev.was3D)
+      signalStudyCameraRestored() // never leave a queued action waiting on a hook that is gone
     }
   }, [map])
 }
