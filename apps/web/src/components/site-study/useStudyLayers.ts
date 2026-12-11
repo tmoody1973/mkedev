@@ -23,6 +23,7 @@ const STUDY_PITCH = 60
 const FIT_PADDING = 80
 const FIT_MAX_ZOOM = 17.5
 const SETTLE_MS = 16 // lets MapContainer's own style.load handler start its flyTo first
+const NOT_READY = /not done loading|not loaded|style is not/i
 const SAFETY_MS = 2500 // run the camera move anyway if the app's animation never reports moveend
 
 /**
@@ -175,39 +176,57 @@ export function useStudyLayers(): void {
   const study = useDerivedStudy()
   const remembered = useRef<RememberedView | null>(null)
   const modeRef = useRef({ is3DMode, setIs3DMode })
+  const active = Boolean(map) && isOpen && (status === 'ready' || status === 'irregular') && study !== null
+  const hide = start === 'clear' || start === 'keep'
   const studyRef = useRef(study)
+  const latest = useRef({ study, hide, frontEdges })
   // Latest values for effects that must not re-run when they change.
   useEffect(() => {
     modeRef.current = { is3DMode, setIs3DMode }
     studyRef.current = study
+    latest.current = { study, hide, frontEdges }
   })
 
-  const active = Boolean(map) && isOpen && (status === 'ready' || status === 'irregular') && study !== null
-  const hide = start === 'clear' || start === 'keep'
 
-  // Keep layers and data in step with the study; re-add after every style swap.
+  // Drawing: attempt it, never gate on isStyleLoaded() (false whenever ANY source is loading).
+  // A failed attempt retries on the next style.load or idle. The retry always draws the latest data.
+  const drawRef = useRef<() => void>(() => undefined)
   useEffect(() => {
-    if (!map || !active || !study) return
-    const sync = (): void => {
-      // Mid-swap: style.load fires sync again. 'idle' covers a style that finished before we got here.
-      if (!map.isStyleLoaded()) {
-        map.once('idle', sync)
-        return
-      }
+    if (!map || !active) return
+    let idlePending = false
+    const onIdle = (): void => {
+      idlePending = false
+      draw()
+    }
+    function draw(): void {
+      const { study: current, hide: hideBuildings, frontEdges: edges } = latest.current
+      if (!current) return
       try {
-        addStudyLayers(map, hide)
-        updateStudyData(map, study, frontEdges)
+        addStudyLayers(map as MapboxMap, hideBuildings)
+        updateStudyData(map as MapboxMap, current, edges)
       } catch (error) {
-        console.warn('[site-study] could not draw the study layers', error)
+        if (!NOT_READY.test(error instanceof Error ? error.message : '')) {
+          console.warn('[site-study] could not draw the study layers', error)
+        }
+        if (!idlePending) {
+          idlePending = true
+          ;(map as MapboxMap).once('idle', onIdle)
+        }
       }
     }
-    sync()
-    map.on('style.load', sync)
+    drawRef.current = draw
+    map.on('style.load', draw)
     return () => {
-      map.off('style.load', sync)
-      map.off('idle', sync)
+      drawRef.current = () => undefined
+      map.off('style.load', draw)
+      map.off('idle', onIdle)
     }
-  }, [map, active, study, hide, frontEdges])
+  }, [map, active])
+
+  // Any change to the study data redraws straight away.
+  useEffect(() => {
+    if (active) drawRef.current()
+  }, [active, study, hide, frontEdges])
 
   // Remember the user's view the moment the study opens: before any mode switch or fit.
   useEffect(() => {

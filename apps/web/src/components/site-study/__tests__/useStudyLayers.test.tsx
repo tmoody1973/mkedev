@@ -41,7 +41,7 @@ function makeFakeMap() {
   const sources = new Map<string, { setData: ReturnType<typeof vi.fn> }>()
   const layers = new Set<string>()
   const camera = { ...ORIGINAL }
-  const state = { moving: false }
+  const state = { moving: false, styleLoaded: true, addSourceFailures: 0 }
   const set = (e: string): Set<Handler> => {
     const s = handlers.get(e) ?? new Set<Handler>()
     handlers.set(e, s)
@@ -61,7 +61,7 @@ function makeFakeMap() {
       }, { orig: h })
       set(e).add(wrapped)
     },
-    isStyleLoaded: () => true,
+    isStyleLoaded: () => state.styleLoaded,
     getCenter: () => camera.center,
     getZoom: () => camera.zoom,
     getPitch: () => camera.pitch,
@@ -69,7 +69,13 @@ function makeFakeMap() {
     easeTo: vi.fn(),
     fitBounds: vi.fn(),
     getSource: (id: string) => sources.get(id),
-    addSource: (id: string) => void sources.set(id, { setData: vi.fn() }),
+    addSource: (id: string) => {
+      if (state.addSourceFailures > 0) {
+        state.addSourceFailures -= 1
+        throw new Error('Style is not done loading')
+      }
+      sources.set(id, { setData: vi.fn() })
+    },
     getLayer: (id: string) => (layers.has(id) ? {} : undefined),
     addLayer: (l: { id: string }) => void layers.add(l.id),
     removeLayer: (id: string) => void layers.delete(id),
@@ -314,6 +320,87 @@ describe('useStudyLayers: open and close', () => {
     flush()
     expect(fake.map.fitBounds).not.toHaveBeenCalled()
     expect(fake.listenerCount()).toBe(0)
+  })
+})
+
+describe('useStudyLayers: drawing reliability', () => {
+  const blocksData = (): GeoJSON.FeatureCollection | undefined =>
+    fake.sources.get(STUDY_IDS.blocksSource)?.setData.mock.calls.at(-1)?.[0]
+  const tallest = (fc: GeoJSON.FeatureCollection | undefined): number =>
+    Math.max(...(fc?.features ?? []).map((f) => Number(f.properties?.height)))
+  const expectedTallest = (): number => {
+    const st = useSiteStudyStore.getState()
+    const d = selectDerived({ record: st.record, controls: st.controls, assumptions: st.assumptions, limits: st.limits })
+    return Math.max(...(d?.pieces ?? []).map((p) => p.top * 0.3048))
+  }
+  const setStoreys = (storeys: number): void =>
+    act(() => useSiteStudyStore.setState({ controls: { ...useSiteStudyStore.getState().controls, storeys } }))
+
+  it('draws immediately even when isStyleLoaded() is false (other sources still loading)', () => {
+    fake.state.styleLoaded = false
+    mapState.is3DMode = true
+    openStore()
+    renderHook(() => useStudyLayers())
+    expect(fake.layers.has(STUDY_IDS.blocks)).toBe(true)
+    expect(blocksData()?.features.length).toBeGreaterThan(0)
+  })
+
+  it('a control change calls setData straight away, even when isStyleLoaded() is false', () => {
+    mapState.is3DMode = true
+    openStore()
+    renderHook(() => useStudyLayers())
+    fake.state.styleLoaded = false
+    const before = fake.sources.get(STUDY_IDS.blocksSource)?.setData.mock.calls.length ?? 0
+    setStoreys(9)
+    expect(fake.sources.get(STUDY_IDS.blocksSource)?.setData.mock.calls.length).toBeGreaterThan(before)
+    expect(tallest(blocksData())).toBeCloseTo(expectedTallest(), 5)
+  })
+
+  it('retries on idle after a not-ready error, with the data from a change made while waiting', () => {
+    mapState.is3DMode = true
+    fake.state.addSourceFailures = 2 // the open attempt and the control-change attempt both fail
+    openStore()
+    renderHook(() => useStudyLayers())
+    expect(fake.layers.size).toBe(0)
+    setStoreys(9)
+    expect(fake.layers.size).toBe(0)
+    act(() => fake.fire('idle'))
+    expect(fake.layers.has(STUDY_IDS.blocks)).toBe(true)
+    expect(tallest(blocksData())).toBeCloseTo(expectedTallest(), 5)
+  })
+
+  it('retries on style.load after a not-ready error', () => {
+    mapState.is3DMode = true
+    fake.state.addSourceFailures = 1
+    openStore()
+    renderHook(() => useStudyLayers())
+    expect(fake.layers.size).toBe(0)
+    act(() => fake.fire('style.load'))
+    expect(fake.layers.has(STUDY_IDS.blocks)).toBe(true)
+  })
+
+  it('re-adds everything with current data after a style reload wipes the map', () => {
+    mapState.is3DMode = true
+    openStore()
+    renderHook(() => useStudyLayers())
+    setStoreys(9)
+    fake.layers.clear()
+    fake.sources.clear()
+    act(() => fake.fire('style.load'))
+    expect(fake.layers.has(STUDY_IDS.blocks)).toBe(true)
+    expect(tallest(blocksData())).toBeCloseTo(expectedTallest(), 5)
+  })
+
+  it('a pending retry is dropped when the study closes', () => {
+    mapState.is3DMode = true
+    fake.state.addSourceFailures = 1
+    openStore()
+    const { rerender } = renderHook(() => useStudyLayers())
+    act(() => closeStore())
+    rerender()
+    act(() => fake.fire('idle'))
+    expect(fake.layers.size).toBe(0)
+    expect(fake.sources.size).toBe(0)
   })
 })
 
