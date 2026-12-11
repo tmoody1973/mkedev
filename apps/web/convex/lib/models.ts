@@ -34,7 +34,15 @@ export const MODELS = {
   },
 } as const satisfies Record<string, ModelPair>
 
-const THINKING_ORDER: readonly ThinkingLevel[] = ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH']
+export const IMAGE_LIMITS = {
+  perUserPerDay: 30,
+  allUsersPerDay: 300,
+  maxInputPx: 2048,
+  outputSize: '2K',
+  optionsPerRun: 3,
+} as const
+
+const THINKING_ORDER:readonly ThinkingLevel[] = ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH']
 
 function isThinkingLevel(value: string): value is ThinkingLevel {
   return (THINKING_ORDER as readonly string[]).includes(value)
