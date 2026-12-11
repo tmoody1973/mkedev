@@ -1,9 +1,13 @@
 'use client';
 
-import { useCallback, useState, useRef } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
+import { useAction } from 'convex/react';
 import { Download, Save, RefreshCw, ChevronLeft, ChevronRight, Layers, Loader2, Check, ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
 import { useVisualizerStore } from '@/stores';
 import { useVisualizationStorage } from '@/hooks/useVisualizationStorage';
+import { api } from '../../../convex/_generated/api';
+import { RefineBox } from './RefineBox';
+import { ZoningCheckCard } from './ZoningCheckCard';
 
 /**
  * GenerationResult - Before/after comparison view with zoom support
@@ -24,7 +28,13 @@ export function GenerationResult() {
     setMaskImage,
     setPrompt,
     setGeneratedImage,
+    zoningCheck,
+    isCheckingZoning,
+    setZoningCheck,
+    setIsCheckingZoning,
   } = useVisualizerStore();
+
+  const checkRender = useAction(api.visualization.zoningCheck.checkRender);
 
   const { saveVisualization: saveToConvex, isUploading } = useVisualizationStorage();
 
@@ -98,10 +108,12 @@ export function GenerationResult() {
 
   // Handle save to gallery
   const [isSaved, setIsSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const handleSave = useCallback(async () => {
     if (!generatedImage || !sourceImage || isSaved || isUploading) return;
 
+    setSaveError(null);
     try {
       // Save to Convex (with image upload)
       await saveToConvex({
@@ -120,6 +132,7 @@ export function GenerationResult() {
       setIsSaved(true);
     } catch (error) {
       console.error('Failed to save visualization:', error);
+      setSaveError("Couldn't save. Try again.");
     }
   }, [generatedImage, sourceImage, maskImage, prompt, sourceType, address, coordinates, zoningContext, isSaved, isUploading, saveToConvex, saveToLocalStore]);
 
@@ -172,6 +185,32 @@ export function GenerationResult() {
     },
     []
   );
+
+  // Zoning check: runs per chosen image when there are limits to compare against.
+  const hasLimits = Boolean(
+    zoningContext && (zoningContext.maxHeight || zoningContext.maxStories || zoningContext.setbacks)
+  );
+  useEffect(() => {
+    if (!generatedImage || !zoningContext || !hasLimits) return;
+    if (useVisualizerStore.getState().zoningCheck) return;
+    let cancelled = false;
+    setIsCheckingZoning(true);
+    checkRender({ imageBase64: generatedImage, zoningContext })
+      .then((result) => {
+        if (!cancelled) setZoningCheck(result);
+      })
+      .catch((error: unknown) => {
+        console.error('Zoning check failed:', error);
+        if (!cancelled) setZoningCheck(null);
+      })
+      .finally(() => {
+        if (!cancelled) setIsCheckingZoning(false);
+      });
+    return () => {
+      cancelled = true;
+      setIsCheckingZoning(false);
+    };
+  }, [generatedImage, zoningContext, hasLimits, checkRender, setZoningCheck, setIsCheckingZoning]);
 
   if (!sourceImage || !generatedImage) {
     return (
@@ -411,6 +450,13 @@ export function GenerationResult() {
 
       {/* Info & Actions */}
       <div className="p-4 bg-white dark:bg-stone-900 border-t-2 border-stone-300 dark:border-stone-600">
+        <RefineBox />
+        {hasLimits && (
+          <div className="mb-4">
+            <ZoningCheckCard check={zoningCheck} isChecking={isCheckingZoning} />
+          </div>
+        )}
+
         {/* Prompt used */}
         <div className="mb-4 p-3 bg-stone-50 dark:bg-stone-800 rounded-lg">
           <p className="text-xs font-medium text-stone-500 dark:text-stone-400 mb-1">
@@ -490,6 +536,12 @@ export function GenerationResult() {
             Download
           </button>
         </div>
+
+        {saveError && (
+          <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">
+            {saveError}
+          </p>
+        )}
 
         {/* Disclaimer */}
         <p className="mt-3 text-xs text-stone-400 dark:text-stone-500">

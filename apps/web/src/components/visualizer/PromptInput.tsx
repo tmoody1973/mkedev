@@ -7,7 +7,7 @@ import { aiErrorMessage } from '@/lib/aiErrorMessage';
 import { STARTER_PROMPTS } from '@/lib/visualizer/starterPrompts';
 import { runGeneration } from '@/lib/visualizer/runGeneration';
 import { IMAGE_LIMITS } from '@/../convex/lib/models';
-import { useAction, useMutation } from 'convex/react';
+import { useAction, useMutation, useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import type { Id } from '../../../convex/_generated/dataModel';
 
@@ -148,6 +148,7 @@ export function PromptInput() {
   const generateVisualization = useAction(api.visualization.generate.generate);
   const analyzeSite = useAction(api.visualization.analyze.analyzeSite);
   const generateUploadUrl = useMutation(api.visualization.gallery.generateUploadUrl);
+  const usage = useQuery(api.visualization.usage.getMyUsage);
 
   const handlePromptChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -317,6 +318,7 @@ export function PromptInput() {
         </div>
 
         {/* Generate/Analyze Button */}
+        <div className="flex flex-col items-center gap-1">
         <button
           onClick={handleSubmit}
           disabled={!canSubmit}
@@ -355,6 +357,12 @@ export function PromptInput() {
             </>
           )}
         </button>
+        {usage && (
+          <span className="text-xs text-stone-500 dark:text-stone-400">
+            {usage.used} of {usage.limit} images used today
+          </span>
+        )}
+        </div>
       </div>
 
       {/* Zoning context indicator */}
