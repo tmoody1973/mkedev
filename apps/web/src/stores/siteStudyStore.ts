@@ -333,7 +333,6 @@ export const useSiteStudyStore = create<SiteStudyState>()((set, get) => ({
     set({
       limits,
       editedLimitKeys,
-      provenance: 'edited',
       status: s.record ? statusFor({ ...s, limits }) : s.status,
     })
   },

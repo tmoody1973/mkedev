@@ -262,6 +262,26 @@ describe('overrideLimit', () => {
     expect(get().editedLimitKeys).toEqual(['maxHeightFt'])
   })
 
+  it('leaves the district label alone on a draft row (RS2)', async () => {
+    mockFetch.mockResolvedValue(record({ zoning: 'RS2' }))
+    await get().open('3920714110')
+    const source = get().limitsSource
+    expect(get().provenance).toBe('draft, not yet checked')
+    get().overrideLimit('maxHeightFt', 40)
+    expect(get().provenance).toBe('draft, not yet checked')
+    expect(get().limitsSource).toBe(source)
+    expect(get().editedLimitKeys).toEqual(['maxHeightFt'])
+  })
+
+  it('leaves unchecked as unchecked on an unknown district', async () => {
+    mockFetch.mockResolvedValue(record({ zoning: 'ZZ-NOT-A-DISTRICT' }))
+    await get().open('3920714110')
+    get().overrideLimit('maxHeightFt', 40)
+    expect(get().provenance).toBe('unchecked')
+    expect(get().limitsSource).toBeNull()
+    expect(get().editedLimitKeys).toEqual(['maxHeightFt'])
+  })
+
   it('accepts null (no limit) and zero', () => {
     get().overrideLimit('maxFar', null)
     expect(get().limits?.maxFar).toBeNull()
