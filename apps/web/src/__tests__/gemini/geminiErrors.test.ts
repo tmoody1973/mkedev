@@ -49,3 +49,11 @@ it('redacts key-shaped strings from detail', () => {
   expect(f.detail).not.toContain('AIza')
   expect(f.detail).toContain('[key]')
 })
+it('redacts the newer two-letters-and-a-dot key format too', () => {
+  const fakeKey = 'AQ.' + 'x'.repeat(50)
+  const f = classifyGeminiHttpError(403, body(403, `Consumer 'api_key:${fakeKey}' has been suspended`))
+  expect(f.detail).not.toContain(fakeKey)
+  expect(f.detail).toContain('[key]')
+  const glued = classifyGeminiHttpError(403, body(403, `Consumer api_key_${fakeKey} has been suspended`))
+  expect(glued.detail).not.toContain(fakeKey)
+})
