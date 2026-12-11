@@ -1,0 +1,245 @@
+import { act, renderHook } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ParcelRecord } from '@/lib/site-study/types'
+
+const mapState = vi.hoisted(() => ({
+  map: null as unknown,
+  is3DMode: false,
+  setIs3DMode: null as unknown as (v: boolean) => void,
+}))
+
+vi.mock('@/contexts/MapContext', () => ({ useMap: () => mapState }))
+
+import { resetSiteStudyStore, selectDerived, useSiteStudyStore } from '@/stores/siteStudyStore'
+import { STUDY_IDS, updateStudyData, useStudyLayers } from '../useStudyLayers'
+
+type Handler = () => void
+
+const ORIGINAL = { center: { lng: -87.95, lat: 43.01 }, zoom: 12, pitch: 0, bearing: 5 }
+const STUDY_CAMERA = { center: { lng: -87.9, lat: 43.04 }, zoom: 18, pitch: 60, bearing: 0 }
+
+function makeFakeMap() {
+  const handlers = new Map<string, Set<Handler>>()
+  const sources = new Map<string, { setData: ReturnType<typeof vi.fn> }>()
+  const layers = new Set<string>()
+  const camera = { ...ORIGINAL }
+  const set = (e: string): Set<Handler> => {
+    const s = handlers.get(e) ?? new Set<Handler>()
+    handlers.set(e, s)
+    return s
+  }
+  const map = {
+    on: (e: string, h: Handler) => void set(e).add(h),
+    off: (e: string, h: Handler) => void set(e).delete(h),
+    once: (e: string, h: Handler) => {
+      const wrapped: Handler = () => {
+        set(e).delete(wrapped)
+        h()
+      }
+      set(e).add(wrapped)
+    },
+    isStyleLoaded: () => true,
+    getCenter: () => camera.center,
+    getZoom: () => camera.zoom,
+    getPitch: () => camera.pitch,
+    getBearing: () => camera.bearing,
+    easeTo: vi.fn(),
+    fitBounds: vi.fn(),
+    getSource: (id: string) => sources.get(id),
+    addSource: (id: string) => void sources.set(id, { setData: vi.fn() }),
+    getLayer: (id: string) => (layers.has(id) ? {} : undefined),
+    addLayer: (l: { id: string }) => void layers.add(l.id),
+    removeLayer: (id: string) => void layers.delete(id),
+    removeSource: (id: string) => void sources.delete(id),
+  }
+  return {
+    map,
+    sources,
+    layers,
+    handlers,
+    fire: (e: string) => [...set(e)].forEach((h) => h()),
+    moveCameraToStudy: () => Object.assign(camera, STUDY_CAMERA),
+    listenerCount: () => [...handlers.values()].reduce((n, s) => n + s.size, 0),
+  }
+}
+
+const OUTLINE: ParcelRecord['outline'] = [
+  [-87.9071, 43.0408], [-87.9066, 43.0408], [-87.9066, 43.0413], [-87.9071, 43.0413], [-87.9071, 43.0408],
+]
+
+function record(patch: Partial<ParcelRecord> = {}): ParcelRecord {
+  return {
+    taxKey: '3920714110',
+    address: '100 N Test St',
+    zoning: 'C9F(A)',
+    lotAreaSqFt: 21600,
+    outline: OUTLINE,
+    existing: null,
+    isCornerLot: false,
+    hasHistoricCode: false,
+    assessedLand: null,
+    assessedImprovements: null,
+    ...patch,
+  }
+}
+
+const openStore = (patch: Partial<ParcelRecord> = {}): void =>
+  useSiteStudyStore.setState({ isOpen: true, status: 'ready', record: record(patch) })
+const closeStore = (): void => useSiteStudyStore.setState({ isOpen: false })
+
+let fake: ReturnType<typeof makeFakeMap>
+let setIs3DMode: ReturnType<typeof vi.fn>
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  resetSiteStudyStore()
+  fake = makeFakeMap()
+  setIs3DMode = vi.fn((v: boolean) => {
+    mapState.is3DMode = v
+  })
+  mapState.map = fake.map
+  mapState.is3DMode = false
+  mapState.setIs3DMode = setIs3DMode
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+const flush = (): void => void act(() => void vi.advanceTimersByTime(200))
+
+describe('useStudyLayers: inactive cases', () => {
+  it('does nothing and does not throw when the map is null', () => {
+    mapState.map = null
+    openStore()
+    expect(() => renderHook(() => useStudyLayers())).not.toThrow()
+    expect(setIs3DMode).not.toHaveBeenCalled()
+  })
+
+  it('adds nothing while the study is closed', () => {
+    const { rerender } = renderHook(() => useStudyLayers())
+    rerender()
+    expect(fake.sources.size).toBe(0)
+    expect(fake.layers.size).toBe(0)
+    expect(setIs3DMode).not.toHaveBeenCalled()
+  })
+
+  it('adds nothing while the study is still loading', () => {
+    useSiteStudyStore.setState({ isOpen: true, status: 'loading', record: null })
+    renderHook(() => useStudyLayers())
+    expect(fake.sources.size).toBe(0)
+  })
+})
+
+describe('useStudyLayers: open and close', () => {
+  it('opening from 2D switches to 3D, then moves the camera to the lot after style.load', () => {
+    openStore()
+    renderHook(() => useStudyLayers())
+    expect(setIs3DMode).toHaveBeenCalledWith(true)
+    expect(fake.map.fitBounds).not.toHaveBeenCalled()
+    act(() => fake.fire('style.load'))
+    flush()
+    expect(fake.map.fitBounds).toHaveBeenCalledTimes(1)
+    const [bounds, opts] = fake.map.fitBounds.mock.calls[0]
+    expect(opts.pitch).toBe(60)
+    expect(bounds[0][0]).toBeCloseTo(-87.9071, 4)
+    expect(bounds[1][1]).toBeCloseTo(43.0413, 4)
+    expect(fake.layers.has(STUDY_IDS.blocks)).toBe(true)
+  })
+
+  it('closing after opening from 2D restores the mode and moves the camera only after style.load', () => {
+    openStore()
+    const { rerender } = renderHook(() => useStudyLayers())
+    act(() => fake.fire('style.load'))
+    flush()
+    fake.moveCameraToStudy()
+    setIs3DMode.mockClear()
+
+    act(() => closeStore())
+    rerender()
+    expect(setIs3DMode).toHaveBeenCalledWith(false)
+    expect(fake.map.easeTo).not.toHaveBeenCalled()
+    expect(fake.layers.size).toBe(0)
+
+    act(() => fake.fire('style.load'))
+    expect(fake.map.easeTo).not.toHaveBeenCalled()
+    flush()
+    expect(fake.map.easeTo).toHaveBeenCalledTimes(1)
+    expect(fake.map.easeTo.mock.calls[0][0]).toMatchObject({
+      center: [ORIGINAL.center.lng, ORIGINAL.center.lat],
+      zoom: ORIGINAL.zoom,
+      pitch: ORIGINAL.pitch,
+      bearing: ORIGINAL.bearing,
+    })
+  })
+
+  it('closing after opening from 3D leaves the mode alone and eases straight back', () => {
+    mapState.is3DMode = true
+    openStore()
+    const { rerender } = renderHook(() => useStudyLayers())
+    fake.moveCameraToStudy()
+    act(() => closeStore())
+    rerender()
+    expect(setIs3DMode).not.toHaveBeenCalled()
+    expect(fake.map.easeTo).toHaveBeenCalledTimes(1)
+    expect(fake.map.easeTo.mock.calls[0][0]).toMatchObject({ zoom: ORIGINAL.zoom, pitch: ORIGINAL.pitch })
+  })
+
+  it('a second lot does not overwrite the remembered camera', () => {
+    mapState.is3DMode = true
+    openStore()
+    const { rerender } = renderHook(() => useStudyLayers())
+    fake.moveCameraToStudy()
+    act(() => openStore({ taxKey: '999', outline: OUTLINE.map(([x, y]) => [x + 0.001, y] as [number, number]) }))
+    rerender()
+    expect(fake.map.fitBounds).toHaveBeenCalledTimes(2)
+    act(() => closeStore())
+    rerender()
+    expect(fake.map.easeTo.mock.calls[0][0]).toMatchObject({ zoom: ORIGINAL.zoom, pitch: ORIGINAL.pitch })
+  })
+
+  it('unmounting while open removes layers, sources and listeners and restores the mode', () => {
+    openStore()
+    const { unmount } = renderHook(() => useStudyLayers())
+    act(() => fake.fire('style.load'))
+    flush()
+    expect(fake.layers.size).toBeGreaterThan(0)
+    setIs3DMode.mockClear()
+    unmount()
+    expect(fake.layers.size).toBe(0)
+    expect(fake.sources.size).toBe(0)
+    expect(fake.listenerCount()).toBe(0)
+    expect(setIs3DMode).toHaveBeenCalledWith(false)
+  })
+
+  it('unmounting before the first style.load clears the pending timers and listeners', () => {
+    openStore()
+    const { unmount } = renderHook(() => useStudyLayers())
+    act(() => fake.fire('style.load'))
+    unmount()
+    flush()
+    expect(fake.map.fitBounds).not.toHaveBeenCalled()
+    expect(fake.listenerCount()).toBe(0)
+  })
+})
+
+describe('updateStudyData', () => {
+  it('calls setData on existing sources and tolerates missing ones', () => {
+    const study = selectDerived({
+      record: record(),
+      controls: useSiteStudyStore.getState().controls,
+      assumptions: useSiteStudyStore.getState().assumptions,
+      limits: null,
+    })
+    if (!study) throw new Error('fixture should derive')
+    const map = fake.map as unknown as Parameters<typeof updateStudyData>[0]
+    expect(() => updateStudyData(map, study, [0])).not.toThrow()
+    fake.map.addSource(STUDY_IDS.blocksSource)
+    fake.map.addSource(STUDY_IDS.frontSource)
+    fake.map.addSource(STUDY_IDS.lotSource)
+    updateStudyData(map, study, [0])
+    for (const id of [STUDY_IDS.blocksSource, STUDY_IDS.frontSource, STUDY_IDS.lotSource]) {
+      expect(fake.sources.get(id)?.setData).toHaveBeenCalledTimes(1)
+    }
+  })
+})

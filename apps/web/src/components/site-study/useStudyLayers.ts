@@ -22,6 +22,7 @@ const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: 
 const STUDY_PITCH = 60
 const FIT_PADDING = 80
 const FIT_MAX_ZOOM = 18.5
+const SETTLE_MS = 50 // lets MapContainer's own style.load handler finish first
 
 function ensureSource(map: MapboxMap, id: string): void {
   if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: EMPTY })
@@ -78,8 +79,9 @@ export function addStudyLayers(map: MapboxMap, hideBasemapBuildings: boolean): v
         source: STUDY_IDS.lotSource,
         layout: { 'clip-layer-types': ['symbol', 'model'], 'clip-layer-scope': ['basemap'] },
       })
-    } catch {
+    } catch (error) {
       // Style without clip support (2D style): leave the basemap buildings visible.
+      console.warn('[site-study] clip layer not added; basemap buildings stay visible', error)
     }
   } else if (map.getLayer(STUDY_IDS.clip)) {
     map.removeLayer(STUDY_IDS.clip)
@@ -153,17 +155,23 @@ export function useStudyLayers(): void {
   useEffect(() => {
     if (!map || !active || !study) return
     const sync = (): void => {
+      // Mid-swap: style.load fires sync again. 'idle' covers a style that finished before we got here.
+      if (!map.isStyleLoaded()) {
+        map.once('idle', sync)
+        return
+      }
       try {
         addStudyLayers(map, hide)
         updateStudyData(map, study, frontEdges)
-      } catch {
-        // Style still loading; style.load fires sync again.
+      } catch (error) {
+        console.warn('[site-study] could not draw the study layers', error)
       }
     }
     sync()
     map.on('style.load', sync)
     return () => {
       map.off('style.load', sync)
+      map.off('idle', sync)
     }
   }, [map, active, study, hide, frontEdges])
 
@@ -189,12 +197,14 @@ export function useStudyLayers(): void {
     }
     modeRef.current.setIs3DMode(true)
     // The style swap resets the camera; fit once the new style is in.
+    let timer: ReturnType<typeof setTimeout> | undefined
     const onLoad = (): void => {
-      setTimeout(fit, 50)
+      timer = setTimeout(fit, SETTLE_MS)
     }
     map.once('style.load', onLoad)
     return () => {
       map.off('style.load', onLoad)
+      clearTimeout(timer)
     }
     // Re-fit only when a different lot is opened, not on every control change.
   }, [map, active, record])
@@ -205,18 +215,38 @@ export function useStudyLayers(): void {
     const prev = remembered.current
     remembered.current = null
     removeStudyLayers(map)
+    const restoreCamera = (): void => {
+      try {
+        map.easeTo({ center: prev.center, zoom: prev.zoom, pitch: prev.pitch, bearing: prev.bearing, duration: 800 })
+      } catch (error) {
+        console.warn('[site-study] could not restore the camera', error)
+      }
+    }
+    if (modeRef.current.is3DMode === prev.was3D) {
+      restoreCamera()
+      return
+    }
+    // The style swap runs MapContainer's own camera animation on style.load; restore after it.
     modeRef.current.setIs3DMode(prev.was3D)
-    try {
-      map.easeTo({ center: prev.center, zoom: prev.zoom, pitch: prev.pitch, bearing: prev.bearing, duration: 800 })
-    } catch {
-      // Map removed mid-close.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const onLoad = (): void => {
+      timer = setTimeout(restoreCamera, SETTLE_MS)
+    }
+    map.once('style.load', onLoad)
+    return () => {
+      map.off('style.load', onLoad)
+      clearTimeout(timer)
     }
   }, [map, active])
 
-  // Unmount: never leave layers behind.
+  // Unmount: never leave layers behind or the user's saved 2D/3D preference changed.
   useEffect(() => {
     return () => {
-      if (map) removeStudyLayers(map)
+      if (!map) return
+      removeStudyLayers(map)
+      const prev = remembered.current
+      remembered.current = null
+      if (prev) modeRef.current.setIs3DMode(prev.was3D)
     }
   }, [map])
 }
