@@ -505,6 +505,13 @@ export default function HomeContent() {
     setIsSidebarOpen(false) // Close sidebar on mobile
   }, [selectConversation, clearMessages])
 
+  // These feed the chat, which is hidden while a study is open: close the study first.
+  const handleAddressSelectClosingStudy = useMemo(() => closeStudyThen(handleAddressSelect), [handleAddressSelect])
+  const handleSelectConversationClosingStudy = useMemo(
+    () => closeStudyThen(handleSelectConversation),
+    [handleSelectConversation],
+  )
+
   const handleToggleStarred = useCallback(async (id: typeof currentConversationId) => {
     if (id) {
       // Temporarily select to toggle, then restore
@@ -1490,7 +1497,7 @@ export default function HomeContent() {
           onLogoClick={handleLogoClick}
           isSidebarOpen={isSidebarOpen}
           onSidebarToggle={handleSidebarToggle}
-          onAddressSelect={handleAddressSelect}
+          onAddressSelect={handleAddressSelectClosingStudy}
           sidebar={
             <ConversationSidebar
               conversations={conversations}
@@ -1501,7 +1508,7 @@ export default function HomeContent() {
               isOpen={isSidebarOpen}
               isLoading={isLoadingList}
               onSearchChange={setSearchQuery}
-              onSelectConversation={handleSelectConversation}
+              onSelectConversation={handleSelectConversationClosingStudy}
               onNewConversation={handleNewConversation}
               onToggleStarred={handleToggleStarred}
               onDelete={handleDeleteConversation}
