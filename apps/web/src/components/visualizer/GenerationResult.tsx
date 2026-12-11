@@ -7,6 +7,7 @@ import { useVisualizerStore } from '@/stores';
 import { useVisualizationStorage } from '@/hooks/useVisualizationStorage';
 import { api } from '../../../convex/_generated/api';
 import { isInlineImage } from '@/lib/visualizer/isInlineImage';
+import { canReturnToOptions } from '@/lib/visualizer/canReturnToOptions';
 import { RefineBox } from './RefineBox';
 import { ZoningCheckCard } from './ZoningCheckCard';
 
@@ -32,6 +33,7 @@ export function GenerationResult() {
     zoningCheck,
     isCheckingZoning,
     options,
+    refineSteps,
     setZoningCheck,
     setIsCheckingZoning,
   } = useVisualizerStore();
@@ -153,7 +155,7 @@ export function GenerationResult() {
 
   // Saved (https) images cannot be re-sent to the model, so editing from them is unavailable.
   const canContinue = isInlineImage(generatedImage);
-  const doneOptions = options.filter((o) => o.status === 'done').length;
+  const showBackToOptions = canReturnToOptions(options, refineSteps);
 
   // Handle iterate - use generated image as new source for further editing
   const handleIterate = useCallback(async () => {
@@ -533,7 +535,7 @@ export function GenerationResult() {
             Try Again
           </button>
 
-          {doneOptions >= 2 && (
+          {showBackToOptions && (
             <button
               onClick={() => setMode('generate')}
               className="flex items-center gap-2 px-4 py-2 rounded-lg border-2 border-black
