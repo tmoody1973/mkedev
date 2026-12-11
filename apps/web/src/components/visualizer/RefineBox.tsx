@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { useAction } from 'convex/react';
 import { useVisualizerStore } from '@/stores';
 import { aiErrorMessage } from '@/lib/aiErrorMessage';
@@ -12,7 +12,7 @@ const MAX_CHARS = 300;
 export function RefineBox(): ReactElement {
   const generatedImage = useVisualizerStore((s) => s.generatedImage);
   const stepCount = useVisualizerStore((s) => s.refineSteps.length);
-  const pushRefine = useVisualizerStore((s) => s.pushRefine);
+  const pushRefineFrom = useVisualizerStore((s) => s.pushRefineFrom);
   const stepBackRefine = useVisualizerStore((s) => s.stepBackRefine);
   const refine = useAction(api.visualization.generate.refine);
 
@@ -20,29 +20,36 @@ export function RefineBox(): ReactElement {
   const [isRefining, setIsRefining] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const submit = useCallback(async (): Promise<void> => {
     const text = instruction.trim();
     if (inFlight.current || !text || !generatedImage) return;
+    const from = generatedImage;
     inFlight.current = true;
     setIsRefining(true);
     setError(null);
     try {
       const result = await refine({ imageBase64: generatedImage, instruction: text });
       if (!result.generatedImageBase64) {
-        setError('No image came back. Try again.');
-      } else {
-        pushRefine(result.generatedImageBase64);
+        if (mounted.current) setError('No image came back. Try again.');
+      } else if (pushRefineFrom(from, result.generatedImageBase64) && mounted.current) {
         setInstruction('');
       }
     } catch (err) {
       console.error('Refine error:', err);
-      setError(aiErrorMessage(err));
+      if (mounted.current) setError(aiErrorMessage(err));
     } finally {
       inFlight.current = false;
-      setIsRefining(false);
+      if (mounted.current) setIsRefining(false);
     }
-  }, [instruction, generatedImage, refine, pushRefine]);
+  }, [instruction, generatedImage, refine, pushRefineFrom]);
 
   return (
     <div className="mb-4">

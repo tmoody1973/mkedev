@@ -232,6 +232,8 @@ export interface VisualizerState {
   finishOptions: (runId: number) => void;
   chooseOption: (index: number) => void;
   pushRefine: (image: string) => void;
+  /** Like pushRefine, but only if the current image is still `fromImage`. Returns whether it pushed. */
+  pushRefineFrom: (fromImage: string, image: string) => boolean;
   stepBackRefine: () => void;
   setZoningCheck: (v: ZoningCheckView | null) => void;
   setIsCheckingZoning: (b: boolean) => void;
@@ -325,6 +327,8 @@ export const useVisualizerStore = create<VisualizerState>()(
       setMaskImage: (mask) => set({ maskImage: mask }),
       setGeneratedImage: (image) => set({
         generatedImage: image,
+        zoningCheck: null,
+        isCheckingZoning: false,
         mode: image ? 'result' : get().mode,
       }),
 
@@ -461,7 +465,7 @@ export const useVisualizerStore = create<VisualizerState>()(
       chooseOption: (index) => {
         const slot = get().options[index];
         if (!slot || slot.status !== 'done') return;
-        set({ generatedImage: slot.image, refineSteps: [slot.image], mode: 'result' });
+        set({ generatedImage: slot.image, refineSteps: [slot.image], zoningCheck: null, mode: 'result' });
       },
 
       pushRefine: (image) => set((state) => ({
@@ -469,6 +473,12 @@ export const useVisualizerStore = create<VisualizerState>()(
         generatedImage: image,
         zoningCheck: null,
       })),
+
+      pushRefineFrom: (fromImage, image) => {
+        if (get().generatedImage !== fromImage) return false;
+        get().pushRefine(image);
+        return true;
+      },
 
       stepBackRefine: () => {
         const { refineSteps } = get();
@@ -566,6 +576,8 @@ export const useVisualizerStore = create<VisualizerState>()(
           set({
             sourceImage: visualization.sourceImage,
             generatedImage: visualization.generatedImage,
+            refineSteps: [visualization.generatedImage],
+            zoningCheck: null,
             maskImage: visualization.maskImage || null,
             prompt: visualization.prompt,
             address: visualization.address || null,

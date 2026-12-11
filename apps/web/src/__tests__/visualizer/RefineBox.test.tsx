@@ -93,4 +93,19 @@ describe('RefineBox', () => {
       resolve({ success: true, generatedImageBase64: 'data:image/png;base64,B' })
     })
   })
+
+  it('does not touch the store when the image changed while the refine was in flight', async () => {
+    let resolve: (v: unknown) => void = () => {}
+    refineMock.mockReturnValue(new Promise((r) => { resolve = r }))
+    render(<RefineBox />)
+    await userEvent.type(screen.getByRole('textbox'), 'add trees{enter}')
+    act(() => {
+      useVisualizerStore.setState({ generatedImage: 'data:image/png;base64,Z', refineSteps: ['data:image/png;base64,Z'] })
+    })
+    await act(async () => {
+      resolve({ success: true, generatedImageBase64: 'data:image/png;base64,B' })
+    })
+    expect(useVisualizerStore.getState().generatedImage).toBe('data:image/png;base64,Z')
+    expect(useVisualizerStore.getState().refineSteps).toEqual(['data:image/png;base64,Z'])
+  })
 })

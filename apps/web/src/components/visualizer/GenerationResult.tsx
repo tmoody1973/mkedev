@@ -190,12 +190,17 @@ export function GenerationResult() {
   const hasLimits = Boolean(
     zoningContext && (zoningContext.maxHeight || zoningContext.maxStories || zoningContext.setbacks)
   );
+  const maxHeight = zoningContext?.maxHeight;
+  const maxStories = zoningContext?.maxStories;
+  const sb = zoningContext?.setbacks;
+  const setbackKey = sb ? `${sb.front}/${sb.side}/${sb.rear}` : '';
   useEffect(() => {
-    if (!generatedImage || !zoningContext || !hasLimits) return;
-    if (useVisualizerStore.getState().zoningCheck) return;
+    if (!generatedImage || !hasLimits) return;
+    const { zoningCheck: existing, zoningContext: current } = useVisualizerStore.getState();
+    if (existing || !current) return;
     let cancelled = false;
     setIsCheckingZoning(true);
-    checkRender({ imageBase64: generatedImage, zoningContext })
+    checkRender({ imageBase64: generatedImage, zoningContext: current })
       .then((result) => {
         if (!cancelled) setZoningCheck(result);
       })
@@ -210,7 +215,17 @@ export function GenerationResult() {
       cancelled = true;
       setIsCheckingZoning(false);
     };
-  }, [generatedImage, zoningContext, hasLimits, checkRender, setZoningCheck, setIsCheckingZoning]);
+    // Keyed on the limit values, not the zoningContext object, so a new object identity does not re-fire a paid call.
+  }, [
+    generatedImage,
+    hasLimits,
+    maxHeight,
+    maxStories,
+    setbackKey,
+    checkRender,
+    setZoningCheck,
+    setIsCheckingZoning,
+  ]);
 
   if (!sourceImage || !generatedImage) {
     return (

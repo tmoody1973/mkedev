@@ -197,4 +197,49 @@ describe('visualizerStore', () => {
       expect(useVisualizerStore.getState().zoningSources).toEqual([])
     })
   })
+
+  describe('stale zoning verdicts and late refines', () => {
+    const check = { estimatedStories: 3, heightFits: 'yes' as const, setbacksFit: 'yes' as const, summary: 's' }
+
+    it('setGeneratedImage clears the zoning check, even for null', () => {
+      useVisualizerStore.setState({ zoningCheck: check, isCheckingZoning: true })
+      useVisualizerStore.getState().setGeneratedImage('B')
+      expect(useVisualizerStore.getState().zoningCheck).toBeNull()
+      expect(useVisualizerStore.getState().isCheckingZoning).toBe(false)
+      useVisualizerStore.setState({ zoningCheck: check, isCheckingZoning: true })
+      useVisualizerStore.getState().setGeneratedImage(null)
+      expect(useVisualizerStore.getState().zoningCheck).toBeNull()
+      expect(useVisualizerStore.getState().isCheckingZoning).toBe(false)
+    })
+
+    it('chooseOption clears the zoning check', () => {
+      useVisualizerStore.setState({ zoningCheck: check, options: [{ status: 'done', image: 'X' }] })
+      useVisualizerStore.getState().chooseOption(0)
+      expect(useVisualizerStore.getState().zoningCheck).toBeNull()
+    })
+
+    it('loadVisualization clears the check and resets refine history to that image', () => {
+      useVisualizerStore.setState({
+        zoningCheck: check,
+        refineSteps: ['old1', 'old2'],
+        visualizations: [
+          { id: 'v1', sourceImage: 'S', generatedImage: 'G', prompt: 'p' },
+        ] as unknown as ReturnType<typeof useVisualizerStore.getState>['visualizations'],
+      })
+      useVisualizerStore.getState().loadVisualization('v1')
+      const st = useVisualizerStore.getState()
+      expect(st.zoningCheck).toBeNull()
+      expect(st.refineSteps).toEqual(['G'])
+    })
+
+    it('pushRefineFrom pushes only when the current image is still the source', () => {
+      useVisualizerStore.setState({ generatedImage: 'A', refineSteps: ['A'] })
+      expect(useVisualizerStore.getState().pushRefineFrom('A', 'B')).toBe(true)
+      expect(useVisualizerStore.getState().generatedImage).toBe('B')
+      expect(useVisualizerStore.getState().refineSteps).toEqual(['A', 'B'])
+      expect(useVisualizerStore.getState().pushRefineFrom('A', 'C')).toBe(false)
+      expect(useVisualizerStore.getState().generatedImage).toBe('B')
+      expect(useVisualizerStore.getState().refineSteps).toEqual(['A', 'B'])
+    })
+  })
 })
