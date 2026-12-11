@@ -39,12 +39,11 @@ export function toLngLat(frame: LocalFrame, p: Pt): LngLat {
 
 /** City outlines arrive closed (last point repeats the first); rings here are open. Consecutive duplicate points are dropped. */
 export function ringToFeet(frame: LocalFrame, outline: LngLat[]): Pt[] {
-  const last = outline[outline.length - 1]
-  const first = outline[0]
-  const closed = outline.length > 1 && last[0] === first[0] && last[1] === first[1]
-  const open = closed ? outline.slice(0, -1) : outline
-  const deduped = open.filter((p, i) => i === 0 || p[0] !== open[i - 1][0] || p[1] !== open[i - 1][1])
-  return deduped.map((p) => toFeet(frame, p))
+  const deduped = outline.filter((p, i) => i === 0 || p[0] !== outline[i - 1][0] || p[1] !== outline[i - 1][1])
+  const first = deduped[0]
+  const last = deduped[deduped.length - 1]
+  const open = deduped.length > 1 && last[0] === first[0] && last[1] === first[1] ? deduped.slice(0, -1) : deduped
+  return open.map((p) => toFeet(frame, p))
 }
 
 function signedArea(ring: Pt[]): number {
@@ -93,7 +92,57 @@ function selfCrosses(ring: Pt[]): boolean {
   return false
 }
 
-// ponytail: per-edge offset without a straight-skeleton; concave lots that pinch return null and the UI says so.
+interface Line {
+  a: Pt
+  dir: Pt
+  normal: Pt
+  d: number
+}
+
+/** Collinear same-direction neighbours must share one distance, or the join would be a slanted line. */
+function levelCollinear(lines: Line[]): Line[] {
+  const out = lines.map((l) => ({ ...l }))
+  for (let pass = 0; pass < out.length; pass++) {
+    let changed = false
+    for (let i = 0; i < out.length; i++) {
+      const p = out[(i + out.length - 1) % out.length]
+      const c = out[i]
+      const parallel = Math.abs(cross(p.dir[0], p.dir[1], c.dir[0], c.dir[1])) < EPS
+      if (parallel && p.dir[0] * c.dir[0] + p.dir[1] * c.dir[1] > 0 && p.d !== c.d) {
+        p.d = c.d = Math.max(p.d, c.d)
+        changed = true
+      }
+    }
+    if (!changed) break
+  }
+  return out
+}
+
+/** Where each pair of neighbouring offset lines meets; null if neighbours are antiparallel. */
+function joinLines(lines: Line[]): Pt[] | null {
+  const n = lines.length
+  const out: Pt[] = []
+  for (let i = 0; i < n; i++) {
+    const p = lines[(i + n - 1) % n]
+    const c = lines[i]
+    const pp: Pt = [p.a[0] + p.normal[0] * p.d, p.a[1] + p.normal[1] * p.d]
+    const pc: Pt = [c.a[0] + c.normal[0] * c.d, c.a[1] + c.normal[1] * c.d]
+    const denom = cross(p.dir[0], p.dir[1], c.dir[0], c.dir[1])
+    let v: Pt
+    if (Math.abs(denom) < EPS) {
+      if (p.dir[0] * c.dir[0] + p.dir[1] * c.dir[1] < 0) return null
+      v = pc
+    } else {
+      const t = cross(pc[0] - pp[0], pc[1] - pp[1], c.dir[0], c.dir[1]) / denom
+      v = [pp[0] + p.dir[0] * t, pp[1] + p.dir[1] * t]
+    }
+    if (!Number.isFinite(v[0]) || !Number.isFinite(v[1])) return null
+    out.push(v)
+  }
+  return out
+}
+
+// ponytail: per-edge offset without a straight-skeleton; edges that collapse are dropped, lots that pinch in the middle return null and the UI says so.
 export function insetRing(ring: Pt[], distancePerEdge: number[]): Pt[] | null {
   const n = ring.length
   if (n < 3 || distancePerEdge.length !== n) return null
@@ -102,38 +151,36 @@ export function insetRing(ring: Pt[], distancePerEdge: number[]): Pt[] | null {
   const edges = edgesOf(ring)
   if (edges.some((e) => e.length < EPS)) return null
 
-  // Unit direction and inward normal of each edge. Left of travel is inward when counter-clockwise.
-  const dir = edges.map((e) => [(e.b[0] - e.a[0]) / e.length, (e.b[1] - e.a[1]) / e.length] as Pt)
+  // Left of travel is inward when counter-clockwise.
   const side = area > 0 ? 1 : -1
-  const normal = dir.map(([dx, dy]) => [-dy * side, dx * side] as Pt)
+  let lines: Line[] = edges.map((e, i) => {
+    const dir: Pt = [(e.b[0] - e.a[0]) / e.length, (e.b[1] - e.a[1]) / e.length]
+    return { a: e.a, dir, normal: [-dir[1] * side, dir[0] * side], d: distancePerEdge[i] }
+  })
 
-  const out: Pt[] = []
-  for (let i = 0; i < n; i++) {
-    const prev = (i + n - 1) % n
-    const dPrev = distancePerEdge[prev]
-    const dCur = distancePerEdge[i]
-    const pPrev: Pt = [ring[prev][0] + normal[prev][0] * dPrev, ring[prev][1] + normal[prev][1] * dPrev]
-    const pCur: Pt = [ring[i][0] + normal[i][0] * dCur, ring[i][1] + normal[i][1] * dCur]
-    const denom = cross(dir[prev][0], dir[prev][1], dir[i][0], dir[i][1])
-    let v: Pt
-    if (Math.abs(denom) < EPS) {
-      // Collinear neighbours: slide the shared vertex along the current edge's normal.
-      if (dir[prev][0] * dir[i][0] + dir[prev][1] * dir[i][1] < 0) return null
-      v = [ring[i][0] + normal[i][0] * dCur, ring[i][1] + normal[i][1] * dCur]
-    } else {
-      const t = cross(pCur[0] - pPrev[0], pCur[1] - pPrev[1], dir[i][0], dir[i][1]) / denom
-      v = [pPrev[0] + dir[prev][0] * t, pPrev[1] + dir[prev][1] * t]
+  // Drop the most-reversed edge until none reverse; its neighbours then join directly.
+  let out: Pt[] = []
+  for (;;) {
+    if (lines.length < 3) return null
+    lines = levelCollinear(lines)
+    const joined = joinLines(lines)
+    if (!joined) return null
+    out = joined
+    let worst = -1
+    let worstDot = -EPS
+    for (let i = 0; i < lines.length; i++) {
+      const b = out[(i + 1) % out.length]
+      const dot = (b[0] - out[i][0]) * lines[i].dir[0] + (b[1] - out[i][1]) * lines[i].dir[1]
+      if (dot < worstDot) {
+        worstDot = dot
+        worst = i
+      }
     }
-    if (!Number.isFinite(v[0]) || !Number.isFinite(v[1])) return null
-    out.push(v)
+    if (worst < 0) break
+    lines = lines.filter((_, i) => i !== worst)
   }
 
   const newArea = signedArea(out)
   if (Math.sign(newArea) !== Math.sign(area) || Math.abs(newArea) < MIN_INSET_AREA_SQFT) return null
-  // An edge that reversed direction means the inset overshot, even if the total area still looks fine.
-  const reversed = edgesOf(out).some(
-    (e, i) => (e.b[0] - e.a[0]) * dir[i][0] + (e.b[1] - e.a[1]) * dir[i][1] < -EPS,
-  )
-  if (reversed || selfCrosses(out)) return null
-  return out
+  return selfCrosses(out) ? null : out
 }

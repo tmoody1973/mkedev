@@ -42,6 +42,11 @@ describe('ringToFeet', () => {
     expect(ringToFeet(frame, closed.slice(0, 4))).toHaveLength(4)
   })
 
+  it('drops a wrap-around duplicate: [A,B,C,A,A] gives 3 points', () => {
+    const o: LngLat[] = [[-87.9, 43.0], [-87.899, 43.0], [-87.899, 43.001], [-87.9, 43.0], [-87.9, 43.0]]
+    expect(ringToFeet(frameFor(o), o)).toHaveLength(3)
+  })
+
   it('drops consecutive duplicate points', () => {
     const dup: LngLat[] = [[-87.9, 43.0], [-87.899, 43.0], [-87.899, 43.0], [-87.899, 43.001], [-87.9, 43.0]]
     expect(ringToFeet(frameFor(dup), dup)).toHaveLength(3)
@@ -126,5 +131,36 @@ describe('insetRing', () => {
     // narrow 20ft neck: insetting 12 per side crosses the neck over
     const neck: Pt[] = [[0, 0], [100, 0], [100, 100], [60, 100], [60, 130], [40, 130], [40, 100], [0, 100]]
     expect(insetRing(neck, [12, 12, 12, 12, 12, 12, 12, 12])).toBeNull()
+  })
+
+  it('keeps a lot with a short clipped corner instead of refusing it', () => {
+    const clipped: Pt[] = [[0, 0], [100, 0], [100, 195], [95, 200], [0, 200]]
+    const out = insetRing(clipped, [10, 10, 10, 10, 10])
+    expect(out).not.toBeNull()
+    const area = ringArea(out as Pt[])
+    expect(area).toBeGreaterThan(14350)
+    expect(area).toBeLessThan(14450)
+    for (const [x, y] of out as Pt[]) {
+      expect(x).toBeGreaterThanOrEqual(10 - 1e-6)
+      expect(x).toBeLessThanOrEqual(90 + 1e-6)
+      expect(y).toBeGreaterThanOrEqual(10 - 1e-6)
+      expect(y).toBeLessThanOrEqual(190 + 1e-6)
+    }
+  })
+
+  it('returns null when every edge collapses', () => {
+    expect(insetRing([[0, 0], [30, 0], [15, 200]], [20, 20, 20])).toBeNull()
+  })
+
+  it('handles a collinear vertex', () => {
+    const r: Pt[] = [[0, 0], [50, 0], [100, 0], [100, 200], [0, 200]]
+    expect(ringArea(insetRing(r, [10, 10, 10, 10, 10]) as Pt[])).toBeCloseTo(14400, 0)
+  })
+
+  it('uses the larger distance across a collinear vertex', () => {
+    const r: Pt[] = [[0, 0], [50, 0], [100, 0], [100, 200], [0, 200]]
+    const out = insetRing(r, [10, 20, 10, 10, 10]) as Pt[]
+    expect(out).not.toBeNull()
+    expect(ringArea(out)).toBeCloseTo(80 * 170, 0)
   })
 })
