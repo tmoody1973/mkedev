@@ -30,12 +30,14 @@ function toFit(value: unknown): Fit {
   return value === "yes" || value === "no" ? value : "unclear";
 }
 
-function degraded(text: string): ZoningCheckResult {
+// Plain prose is shown as the summary. JSON-looking text that did not parse
+// (usually a reply cut off mid-way) is never shown raw.
+function degraded(text: string, jsonLike: boolean): ZoningCheckResult {
   return {
     estimatedStories: null,
     heightFits: "unclear",
     setbacksFit: "unclear",
-    summary: text.trim().slice(0, SUMMARY_MAX_CHARS) || EMPTY_SUMMARY,
+    summary: jsonLike ? EMPTY_SUMMARY : text.trim().slice(0, SUMMARY_MAX_CHARS) || EMPTY_SUMMARY,
   };
 }
 
@@ -47,9 +49,9 @@ export function parseZoningCheck(text: string): ZoningCheckResult {
   try {
     parsed = JSON.parse(candidate);
   } catch {
-    return degraded(text);
+    return degraded(text, /^(\{|\[|```)/.test(text.trim()));
   }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return degraded(text);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return degraded(text, true);
   const obj = parsed as Record<string, unknown>;
   const stories = obj.estimatedStories;
   return {
@@ -116,7 +118,8 @@ export const checkRender = action({
           ],
         },
       ],
-      generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
+      // Thinking tokens count against maxOutputTokens, so match analyze.ts's 8192.
+      generationConfig: { temperature: 0.2, maxOutputTokens: 8192, responseMimeType: "application/json" },
     };
 
     try {

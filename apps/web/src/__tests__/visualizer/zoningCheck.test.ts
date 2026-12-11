@@ -17,6 +17,15 @@ describe('parseZoningCheck', () => {
     const r = parseZoningCheck('{"estimatedStories":"three","heightFits":"probably","setbacksFit":"yes","summary":"x"}')
     expect(r.estimatedStories).toBeNull(); expect(r.heightFits).toBe('unclear')
   })
+  it('does not show a cut-off JSON fragment as the summary', () => {
+    const r = parseZoningCheck('{"estimatedStories":3,"heightFits":"yes","summ')
+    expect(r).toEqual({ estimatedStories: null, heightFits: 'unclear', setbacksFit: 'unclear', summary: 'The check could not read this image.' })
+  })
+  it('does not throw on null or an array', () => {
+    const degraded = { estimatedStories: null, heightFits: 'unclear', setbacksFit: 'unclear', summary: 'The check could not read this image.' }
+    expect(parseZoningCheck('null')).toEqual(degraded)
+    expect(parseZoningCheck('[1,2]')).toEqual(degraded)
+  })
   it('handles empty text', () => {
     expect(parseZoningCheck('').summary).toBe('The check could not read this image.')
   })
