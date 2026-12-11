@@ -18,6 +18,7 @@ import {
   type Assumptions,
   type Limits,
   type StudyNumbers,
+  type Verdict,
   type VerdictRow,
 } from '@/lib/site-study/numbers'
 import { limitsFor, type Provenance } from '@/lib/site-study/zoningLimits'
@@ -285,13 +286,54 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
+const VERDICTS: ReadonlySet<unknown> = new Set<Verdict>([
+  'Within limit', 'Over limit', 'No limit on record', 'Not tested, see note', 'Existing condition',
+])
+const NUMBER_FIELDS_OF_NUMBERS = [
+  'heightFt', 'storeys', 'floorAreaSqFt', 'existingFloorAreaSqFt', 'addedFloorAreaSqFt',
+  'far', 'coveragePct', 'estimatedHomes',
+] as const
+
+function isNum(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v)
+}
+
+function isControls(v: unknown): boolean {
+  if (!isRecord(v)) return false
+  const { stepBack, existing, frontEdges } = v
+  return (
+    typeof v.start === 'string' && typeof v.shape === 'string' && typeof v.groundUse === 'string' &&
+    isNum(v.storeys) && isNum(v.depthFt) && isNum(v.groundFloorFt) && isNum(v.upperFloorFt) &&
+    Array.isArray(frontEdges) && frontEdges.every(isNum) &&
+    (stepBack === null || (isRecord(stepBack) && isNum(stepBack.aboveFloor) && isNum(stepBack.distanceFt))) &&
+    (existing === null || (isRecord(existing) && isNum(existing.storeys) && isNum(existing.areaSqFt)))
+  )
+}
+
+function isStudyNumbers(v: unknown): boolean {
+  if (!isRecord(v)) return false
+  const sb = v.setbacksFt
+  return (
+    NUMBER_FIELDS_OF_NUMBERS.every((k) => isNum(v[k])) &&
+    isRecord(sb) && isNum(sb.front) && isNum(sb.side) && isNum(sb.rear)
+  )
+}
+
+function isVerdictRow(v: unknown): boolean {
+  return (
+    isRecord(v) && typeof v.key === 'string' && typeof v.label === 'string' &&
+    isNum(v.yours) && (v.limit === null || isNum(v.limit)) && typeof v.unit === 'string' &&
+    VERDICTS.has(v.verdict)
+  )
+}
+
 function isSavedOption(v: unknown): v is SavedOption {
   return (
     isRecord(v) &&
     OPTION_IDS.includes(v.id as OptionId) &&
-    isRecord(v.controls) &&
-    isRecord(v.numbers) &&
-    Array.isArray(v.rows)
+    isControls(v.controls) &&
+    isStudyNumbers(v.numbers) &&
+    Array.isArray(v.rows) && v.rows.every(isVerdictRow)
   )
 }
 

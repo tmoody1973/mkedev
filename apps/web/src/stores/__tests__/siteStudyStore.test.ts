@@ -367,6 +367,22 @@ describe('saved options', () => {
     expect(get().status).toBe('ready')
   })
 
+  it('drops a stored option whose nested fields are missing or the wrong type, keeps a good one', async () => {
+    get().saveOption()
+    const good = JSON.parse(localStorage.getItem(OPTIONS_KEY('3920714110')) ?? '[]')[0]
+    const bad = [
+      { id: 'B', controls: {}, numbers: {}, rows: [null] },
+      { ...good, id: 'B', numbers: { ...good.numbers, heightFt: 'tall' } },
+      { ...good, id: 'C', rows: [{ ...good.rows[0], verdict: 'Maybe' }] },
+      { ...good, id: 'C', controls: { ...good.controls, storeys: null } },
+    ]
+    localStorage.setItem(OPTIONS_KEY('3920714110'), JSON.stringify([good, ...bad]))
+    resetSiteStudyStore()
+    mockFetch.mockResolvedValue(record())
+    await get().open('3920714110')
+    expect(get().options.map((o) => o.id)).toEqual(['A'])
+  })
+
   it('does not throw when storage is unavailable', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     vi.spyOn(storage, 'setItem').mockImplementation(() => {
