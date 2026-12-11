@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { X, Undo2, Redo2, AlertCircle, Images, Camera, Search, Sparkles, HelpCircle } from 'lucide-react';
 import { useVisualizerStore } from '@/stores';
+import { useDistrictStandards } from '@/hooks/useDistrictStandards';
 import { MODELS } from '@/../convex/lib/models';
 import { VisualizerCanvas } from './VisualizerCanvas';
 import { MaskToolbar } from './MaskToolbar';
@@ -45,6 +46,8 @@ export function SiteVisualizer({ onRequestStreetView, streetViewDisabledReason }
   } = useVisualizerStore();
 
   const [isHelpOpen, setIsHelpOpen] = useState(false);
+
+  useDistrictStandards();
 
   // Handle escape key to close
   useEffect(() => {

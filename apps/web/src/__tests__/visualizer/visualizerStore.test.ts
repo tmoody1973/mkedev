@@ -163,4 +163,38 @@ describe('visualizerStore', () => {
       zoningCategory: 'residential',
     })
   })
+
+  describe('district standards', () => {
+    it('merges numbers when the code matches', () => {
+      const s = useVisualizerStore.getState()
+      s.setZoningContext({ zoningDistrict: 'LB2' })
+      s.applyDistrictStandards('LB2', { maxHeight: 45, setbacks: { front: 0, side: 3, rear: 20 } }, ['Ch 295'])
+      const st = useVisualizerStore.getState()
+      expect(st.zoningContext?.maxHeight).toBe(45)
+      expect(st.zoningContext?.setbacks).toEqual({ front: 0, side: 3, rear: 20 })
+      expect(st.zoningSources).toEqual(['Ch 295'])
+    })
+    it('ignores a different code', () => {
+      const s = useVisualizerStore.getState()
+      s.setZoningContext({ zoningDistrict: 'RS6' })
+      s.applyDistrictStandards('LB2', { maxHeight: 45 }, ['x'])
+      expect(useVisualizerStore.getState().zoningContext?.maxHeight).toBeUndefined()
+      expect(useVisualizerStore.getState().zoningSources).toEqual([])
+    })
+    it('does not overwrite a value already set', () => {
+      const s = useVisualizerStore.getState()
+      s.setZoningContext({ zoningDistrict: 'LB2', maxHeight: 30 })
+      s.applyDistrictStandards('LB2', { maxHeight: 45, maxStories: 3 }, [])
+      const z = useVisualizerStore.getState().zoningContext
+      expect(z?.maxHeight).toBe(30)
+      expect(z?.maxStories).toBe(3)
+    })
+    it('setZoningContext clears the sources', () => {
+      const s = useVisualizerStore.getState()
+      s.setZoningContext({ zoningDistrict: 'LB2' })
+      s.applyDistrictStandards('LB2', { maxHeight: 45 }, ['x'])
+      s.setZoningContext({ zoningDistrict: 'RS6' })
+      expect(useVisualizerStore.getState().zoningSources).toEqual([])
+    })
+  })
 })

@@ -106,6 +106,14 @@ export interface ZoningCheckView {
   summary: string;
 }
 
+/** Height and setback limits looked up from the zoning code for one district. */
+export interface DistrictStandardsView {
+  maxHeight?: number;
+  maxStories?: number;
+  setbacks?: { front: number; side: number; rear: number };
+  maxFAR?: number;
+}
+
 export interface VisualizerState {
   // Modal state
   isOpen: boolean;
@@ -157,6 +165,10 @@ export interface VisualizerState {
   pendingMapCapture: string | null;
   pendingMapCenter: [number, number] | null;
 
+  // District standards looked up from the zoning code
+  zoningSources: string[];
+  isLoadingStandards: boolean;
+
   // Analyze mode state
   analyzeMode: boolean;
   analysisResult: SiteAnalysisResult | null;
@@ -185,6 +197,8 @@ export interface VisualizerState {
     coordinates?: [number, number];
   }) => void;
   setZoningContext: (zoning: ZoningContext | null) => void;
+  applyDistrictStandards: (code: string, standards: DistrictStandardsView, sources: string[]) => void;
+  setIsLoadingStandards: (b: boolean) => void;
 
   // Canvas actions
   setActiveTool: (tool: ToolType) => void;
@@ -276,6 +290,8 @@ const initialState = {
   isCheckingZoning: false,
   pendingMapCapture: null as string | null,
   pendingMapCenter: null as [number, number] | null,
+  zoningSources: [] as string[],
+  isLoadingStandards: false,
   analyzeMode: false,
   analysisResult: null as SiteAnalysisResult | null,
   isAnalyzing: false,
@@ -326,7 +342,24 @@ export const useVisualizerStore = create<VisualizerState>()(
         coordinates: context.coordinates || null,
       }),
 
-      setZoningContext: (zoning) => set({ zoningContext: zoning }),
+      setZoningContext: (zoning) => set({ zoningContext: zoning, zoningSources: [] }),
+
+      // Fills gaps only: a number already on the context (from the map layer) wins.
+      applyDistrictStandards: (code, standards, sources) => set((state) => {
+        const z = state.zoningContext;
+        if (!z || z.zoningDistrict !== code) return state;
+        return {
+          zoningContext: {
+            ...(standards.maxHeight !== undefined && { maxHeight: standards.maxHeight }),
+            ...(standards.maxStories !== undefined && { maxStories: standards.maxStories }),
+            ...(standards.setbacks !== undefined && { setbacks: standards.setbacks }),
+            ...(standards.maxFAR !== undefined && { maxFAR: standards.maxFAR }),
+            ...z, // set values win; the spread above only fills gaps
+          },
+          zoningSources: sources,
+        };
+      }),
+      setIsLoadingStandards: (b) => set({ isLoadingStandards: b }),
 
       // Canvas actions
       setActiveTool: (tool) => set({ activeTool: tool }),
@@ -489,6 +522,7 @@ export const useVisualizerStore = create<VisualizerState>()(
             zoningContext: screenshot.zoneCode
               ? { zoningDistrict: screenshot.zoneCode, zoningCategory: screenshot.zoneCategory }
               : null,
+            zoningSources: [],
             sourceType: screenshot.sourceType || null,
             mode: 'edit',
           });

@@ -54,6 +54,7 @@ import type * as reports from "../reports.js";
 import type * as users from "../users.js";
 import type * as vacantLots from "../vacantLots.js";
 import type * as visualization_analyze from "../visualization/analyze.js";
+import type * as visualization_districtStandards from "../visualization/districtStandards.js";
 import type * as visualization_gallery from "../visualization/gallery.js";
 import type * as visualization_generate from "../visualization/generate.js";
 import type * as visualization_prompts from "../visualization/prompts.js";
@@ -113,6 +114,7 @@ declare const fullApi: ApiFromModules<{
   users: typeof users;
   vacantLots: typeof vacantLots;
   "visualization/analyze": typeof visualization_analyze;
+  "visualization/districtStandards": typeof visualization_districtStandards;
   "visualization/gallery": typeof visualization_gallery;
   "visualization/generate": typeof visualization_generate;
   "visualization/prompts": typeof visualization_prompts;

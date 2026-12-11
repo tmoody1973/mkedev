@@ -825,4 +825,16 @@ export default defineSchema({
     day: v.string(), // YYYY-MM-DD, America/Chicago
     count: v.number(),
   }).index("by_user_day", ["userId", "day"]),
+
+  // Height and setback limits per zoning district, read from the zoning code and cached.
+  // A row with no numbers means the code said nothing; it is retried after 24 hours.
+  districtStandards: defineTable({
+    code: v.string(),
+    maxHeight: v.optional(v.number()),
+    maxStories: v.optional(v.number()),
+    setbacks: v.optional(v.object({ front: v.number(), side: v.number(), rear: v.number() })),
+    maxFAR: v.optional(v.number()),
+    sources: v.array(v.string()),
+    fetchedAt: v.number(),
+  }).index("by_code", ["code"]),
 });
