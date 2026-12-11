@@ -33,7 +33,7 @@ The refusal sentences are "You've reached today's limit of 30 images. It resets 
 
 - Visitors can no longer try the visualizer without an account. For a portfolio demo that is real friction.
 - One heavy user, or a few, can use up the shared 300 and lock everyone else out until midnight.
-- The cap covers images only. While building this we found six older backend functions for searching the zoning documents that still accept calls from anyone and still spend Google credit. They are not fixed by this decision.
+- The cap covers images only. Other backend functions that call Google are not covered by this decision. Giving them the same treatment is the first job of the next phase.
 - Known rough edges, parked for the final review rather than fixed yet: a request that straddles midnight may return its slot to the wrong day, and if returning a slot itself fails, that failure can hide Google's original error.
 
 ## How we'll know if this was right
