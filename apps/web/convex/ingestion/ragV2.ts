@@ -312,7 +312,7 @@ function extractCitationsFromGrounding(
 
     // Check retrievedContext format (File Search)
     if (chunk.retrievedContext) {
-      const fileId = chunk.retrievedContext.title; // File ID like "tbdlh4mvlmpr"
+      const fileId = chunk.retrievedContext.title; // The document's display name (older uploads without one returned a file ID)
       const storeName = chunk.retrievedContext.fileSearchStore;
       const text = chunk.retrievedContext.text || "";
 

@@ -325,10 +325,11 @@ async function listStores(apiKey: string): Promise<FileSearchStore[]> {
 }
 
 /**
- * Display names already in a store, so a re-run skips them instead of uploading duplicates.
+ * Display name -> indexing state for documents already in a store, so a re-run
+ * skips finished ones instead of uploading duplicates.
  */
-async function listDocumentNames(apiKey: string, storeName: string): Promise<Set<string>> {
-  const names = new Set<string>();
+async function listDocumentStates(apiKey: string, storeName: string): Promise<Map<string, string>> {
+  const states = new Map<string, string>();
   let pageToken = "";
   do {
     const response = await fetch(
@@ -339,10 +340,10 @@ async function listDocumentNames(apiKey: string, storeName: string): Promise<Set
       throw new Error(`Failed to list documents in ${storeName}: ${response.status}`);
     }
     const result = await response.json();
-    for (const doc of result.documents ?? []) names.add(doc.displayName);
+    for (const doc of result.documents ?? []) states.set(doc.displayName, doc.state);
     pageToken = result.nextPageToken ?? "";
   } while (pageToken);
-  return names;
+  return states;
 }
 
 /**
@@ -551,12 +552,19 @@ async function main() {
     let uploaded = 0;
     let errors = 0;
 
-    const alreadyUploaded = await listDocumentNames(apiKey, storeName);
+    const existing = await listDocumentStates(apiKey, storeName);
 
     for (const doc of documents) {
-      if (alreadyUploaded.has(doc.title)) {
+      const state = existing.get(doc.title);
+      if (state === "STATE_ACTIVE") {
         log(`Skipping (already in store): ${doc.title}`);
         uploaded++;
+        continue;
+      }
+      if (state) {
+        // Pending or failed: uploading again would add a duplicate, so report it instead.
+        logError(`${doc.title} is ${state} in ${storeName}; re-run later, or delete it there first`);
+        errors++;
         continue;
       }
       const result = await uploadDocumentToStore(

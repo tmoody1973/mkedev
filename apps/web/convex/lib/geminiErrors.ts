@@ -27,7 +27,7 @@ const CREDIT_PATTERN = /prepayment credits|credits are depleted/i
 const KEY_PATTERN = /API key not valid|API_KEY_INVALID/i
 
 // Old keys start AIza; newer ones are two capitals, a dot, then ~50 characters.
-const KEY_SHAPE = /AIza[0-9A-Za-z_-]{20,}|\b[A-Z]{2}\.[0-9A-Za-z_-]{30,}/g
+const KEY_SHAPE = /AIza[0-9A-Za-z_-]{20,}|[A-Z]{2}\.[0-9A-Za-z_-]{30,}/g
 
 function capDetail(text: string): string {
   return text.replace(KEY_SHAPE, '[key]').slice(0, MAX_DETAIL_CHARS)
