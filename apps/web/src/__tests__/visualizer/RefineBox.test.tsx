@@ -108,4 +108,14 @@ describe('RefineBox', () => {
     expect(useVisualizerStore.getState().generatedImage).toBe('data:image/png;base64,Z')
     expect(useVisualizerStore.getState().refineSteps).toEqual(['data:image/png;base64,Z'])
   })
+
+  it('is disabled with a note for a saved (https) image and never calls the action', async () => {
+    useVisualizerStore.setState({ generatedImage: 'https://x.test/a.png', refineSteps: ['https://x.test/a.png'] })
+    render(<RefineBox />)
+    expect(screen.getByRole('textbox')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Refine' })).toBeDisabled()
+    expect(screen.getByText("Refining a saved image isn't available yet. Use Continue Editing instead.")).toBeInTheDocument()
+    await userEvent.keyboard('{enter}')
+    expect(refineMock).not.toHaveBeenCalled()
+  })
 })

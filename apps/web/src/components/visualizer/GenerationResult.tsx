@@ -6,6 +6,7 @@ import { Download, Save, RefreshCw, ChevronLeft, ChevronRight, Layers, Loader2, 
 import { useVisualizerStore } from '@/stores';
 import { useVisualizationStorage } from '@/hooks/useVisualizationStorage';
 import { api } from '../../../convex/_generated/api';
+import { isInlineImage } from '@/lib/visualizer/isInlineImage';
 import { RefineBox } from './RefineBox';
 import { ZoningCheckCard } from './ZoningCheckCard';
 
@@ -195,7 +196,7 @@ export function GenerationResult() {
   const sb = zoningContext?.setbacks;
   const setbackKey = sb ? `${sb.front}/${sb.side}/${sb.rear}` : '';
   useEffect(() => {
-    if (!generatedImage || !hasLimits) return;
+    if (!generatedImage || !hasLimits || !isInlineImage(generatedImage)) return;
     const { zoningCheck: existing, zoningContext: current } = useVisualizerStore.getState();
     if (existing || !current) return;
     let cancelled = false;

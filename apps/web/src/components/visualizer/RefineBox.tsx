@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { useAction } from 'convex/react';
 import { useVisualizerStore } from '@/stores';
+import { isInlineImage } from '@/lib/visualizer/isInlineImage';
 import { aiErrorMessage } from '@/lib/aiErrorMessage';
 import { api } from '../../../convex/_generated/api';
 
@@ -19,6 +20,7 @@ export function RefineBox(): ReactElement {
   const [instruction, setInstruction] = useState('');
   const [isRefining, setIsRefining] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const canRefine = isInlineImage(generatedImage);
   const inFlight = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -30,7 +32,7 @@ export function RefineBox(): ReactElement {
 
   const submit = useCallback(async (): Promise<void> => {
     const text = instruction.trim();
-    if (inFlight.current || !text || !generatedImage) return;
+    if (inFlight.current || !text || !generatedImage || !isInlineImage(generatedImage)) return;
     const from = generatedImage;
     inFlight.current = true;
     setIsRefining(true);
@@ -58,7 +60,7 @@ export function RefineBox(): ReactElement {
           type="text"
           value={instruction}
           maxLength={MAX_CHARS}
-          disabled={isRefining}
+          disabled={isRefining || !canRefine}
           onChange={(e) => setInstruction(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') void submit();
@@ -70,7 +72,7 @@ export function RefineBox(): ReactElement {
         <button
           type="button"
           onClick={() => void submit()}
-          disabled={isRefining || !instruction.trim()}
+          disabled={isRefining || !canRefine || !instruction.trim()}
           className="px-4 py-2 rounded-lg border-2 border-black bg-sky-500 text-white font-medium shadow-[4px_4px_0_black] disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {isRefining ? 'Refining…' : 'Refine'}
@@ -86,6 +88,11 @@ export function RefineBox(): ReactElement {
           </button>
         )}
       </div>
+      {!canRefine && (
+        <p className="mt-2 text-xs text-stone-500 dark:text-stone-400">
+          Refining a saved image isn&apos;t available yet. Use Continue Editing instead.
+        </p>
+      )}
       {error && (
         <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">
           {error}

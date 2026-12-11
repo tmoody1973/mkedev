@@ -253,5 +253,15 @@ describe('visualizerStore', () => {
       expect(useVisualizerStore.getState().generatedImage).toBe('B')
       expect(useVisualizerStore.getState().refineSteps).toEqual(['A', 'B'])
     })
+  
+    it('setGeneratedImage resets refine history to just that image, or empty for null', () => {
+      useVisualizerStore.setState({ generatedImage: 'A', refineSteps: ['A'] })
+      useVisualizerStore.getState().pushRefine('B')
+      useVisualizerStore.getState().pushRefine('C')
+      useVisualizerStore.getState().setGeneratedImage('X')
+      expect(useVisualizerStore.getState().refineSteps).toEqual(['X'])
+      useVisualizerStore.getState().setGeneratedImage(null)
+      expect(useVisualizerStore.getState().refineSteps).toEqual([])
+    })
   })
 })

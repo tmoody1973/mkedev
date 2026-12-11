@@ -83,18 +83,16 @@ export function VisualizationGallery() {
     (viz: typeof convexVisualizations[0]) => {
       if (viz.sourceUrl && viz.generatedUrl) {
         setSourceImage(viz.sourceUrl);
-        setGeneratedImage(viz.generatedUrl);
         setMaskImage(viz.maskUrl || null);
         setPrompt(viz.prompt);
-        if (viz.address || viz.coordinates) {
-          setParcelContext({
-            address: viz.address || undefined,
-            coordinates: viz.coordinates as [number, number] | undefined,
-          });
-        }
-        if (viz.zoningContext) {
-          setZoningContext(viz.zoningContext);
-        }
+        // Always replace (never keep) the previous image's place and zoning, and do it
+        // before setGeneratedImage so the zoning check never sees the old context.
+        setParcelContext({
+          address: viz.address || undefined,
+          coordinates: (viz.coordinates as [number, number] | undefined) || undefined,
+        });
+        setZoningContext(viz.zoningContext ?? null);
+        setGeneratedImage(viz.generatedUrl);
         setMode('result');
       }
     },

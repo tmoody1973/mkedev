@@ -327,6 +327,7 @@ export const useVisualizerStore = create<VisualizerState>()(
       setMaskImage: (mask) => set({ maskImage: mask }),
       setGeneratedImage: (image) => set({
         generatedImage: image,
+        refineSteps: image ? [image] : [],
         zoningCheck: null,
         isCheckingZoning: false,
         mode: image ? 'result' : get().mode,
