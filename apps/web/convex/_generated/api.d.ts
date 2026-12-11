@@ -55,6 +55,7 @@ import type * as vacantLots from "../vacantLots.js";
 import type * as visualization_analyze from "../visualization/analyze.js";
 import type * as visualization_gallery from "../visualization/gallery.js";
 import type * as visualization_generate from "../visualization/generate.js";
+import type * as visualization_usage from "../visualization/usage.js";
 
 import type {
   ApiFromModules,
@@ -110,6 +111,7 @@ declare const fullApi: ApiFromModules<{
   "visualization/analyze": typeof visualization_analyze;
   "visualization/gallery": typeof visualization_gallery;
   "visualization/generate": typeof visualization_generate;
+  "visualization/usage": typeof visualization_usage;
 }>;
 
 /**

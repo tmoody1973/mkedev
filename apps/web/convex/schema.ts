@@ -817,4 +817,12 @@ export default defineSchema({
     .index("by_documentId", ["documentId"])
     .index("by_conversationId", ["conversationId"])
     .index("by_status", ["status"]),
+
+  // Per-day image counters. One row per (user, Chicago day), plus one row per day
+  // with userId "__all__" for the everyone-combined total.
+  imageUsage: defineTable({
+    userId: v.string(),
+    day: v.string(), // YYYY-MM-DD, America/Chicago
+    count: v.number(),
+  }).index("by_user_day", ["userId", "day"]),
 });

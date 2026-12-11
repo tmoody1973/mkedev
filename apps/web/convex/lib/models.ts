@@ -42,7 +42,7 @@ export const IMAGE_LIMITS = {
   optionsPerRun: 3,
 } as const
 
-const THINKING_ORDER:readonly ThinkingLevel[] = ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH']
+const THINKING_ORDER: readonly ThinkingLevel[] = ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH']
 
 function isThinkingLevel(value: string): value is ThinkingLevel {
   return (THINKING_ORDER as readonly string[]).includes(value)
