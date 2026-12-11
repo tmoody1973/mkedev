@@ -22,6 +22,8 @@ describe('normalizeDistrictCode', () => {
 describe('buildStandardsQuestion', () => {
   it('names the code, the chapter and the JSON keys', () => {
     const q = buildStandardsQuestion('LB2')
+    expect(q).toContain('percentage')
+    expect(q).toContain('formula')
     for (const s of ['LB2', 'Chapter 295', 'maxHeight', 'maxStories', 'frontSetback', 'sideSetback', 'rearSetback', 'maxFAR', 'null']) {
       expect(q).toContain(s)
     }
@@ -47,6 +49,23 @@ describe('parseStandards', () => {
     expect(parseStandards('{"maxHeight":-5,"maxStories":0,"maxFAR":"abc"}')).toEqual({})
     expect(parseStandards('{"maxHeight":99999}')).toEqual({})
     expect(parseStandards('{"frontSetback":0,"sideSetback":0,"rearSetback":900}')).toEqual({})
+  })
+  it('drops ranges, fractions, percentages and formulas', () => {
+    for (const bad of ['45-60', '1/2', '20% of lot depth', 'greater of 10 or 15', '10 to 15', 'approx 40']) {
+      expect(parseStandards(JSON.stringify({ maxHeight: bad }))).toEqual({})
+    }
+  })
+  it('keeps plain numbers with an optional foot unit', () => {
+    for (const ok of [45, '45', '45 ft', '45 feet', "45'", ' 45.5 ft ']) {
+      expect(parseStandards(JSON.stringify({ maxHeight: ok })).maxHeight).toBe(typeof ok === 'number' ? ok : parseFloat(ok))
+    }
+  })
+  it('accepts only bare numbers for storeys and FAR', () => {
+    expect(parseStandards('{"maxStories":"3 ft","maxFAR":"2 or so"}')).toEqual({})
+    expect(parseStandards('{"maxStories":"3","maxFAR":2.5}')).toEqual({ maxStories: 3, maxFAR: 2.5 })
+  })
+  it('drops the whole setbacks trio when one member is a formula', () => {
+    expect(parseStandards('{"frontSetback":5,"sideSetback":3,"rearSetback":"20% of lot depth"}')).toEqual({})
   })
   it('never throws on junk', () => {
     for (const t of ['I could not find this district.', '', 'null', '[1]', '{bad']) {

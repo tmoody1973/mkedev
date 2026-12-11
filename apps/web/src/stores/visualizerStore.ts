@@ -352,15 +352,15 @@ export const useVisualizerStore = create<VisualizerState>()(
       applyDistrictStandards: (code, standards, sources) => set((state) => {
         const z = state.zoningContext;
         if (!z || z.zoningDistrict !== code) return state;
+        const fill: Partial<ZoningContext> = {};
+        if (z.maxHeight === undefined && standards.maxHeight !== undefined) fill.maxHeight = standards.maxHeight;
+        if (z.maxStories === undefined && standards.maxStories !== undefined) fill.maxStories = standards.maxStories;
+        if (z.setbacks === undefined && standards.setbacks !== undefined) fill.setbacks = standards.setbacks;
+        if (z.maxFAR === undefined && standards.maxFAR !== undefined) fill.maxFAR = standards.maxFAR;
+        const found = Object.values(standards).some((v) => v !== undefined);
         return {
-          zoningContext: {
-            ...(standards.maxHeight !== undefined && { maxHeight: standards.maxHeight }),
-            ...(standards.maxStories !== undefined && { maxStories: standards.maxStories }),
-            ...(standards.setbacks !== undefined && { setbacks: standards.setbacks }),
-            ...(standards.maxFAR !== undefined && { maxFAR: standards.maxFAR }),
-            ...z, // set values win; the spread above only fills gaps
-          },
-          zoningSources: sources,
+          zoningContext: { ...z, ...fill },
+          zoningSources: found ? sources : [],
         };
       }),
       setIsLoadingStandards: (b) => set({ isLoadingStandards: b }),

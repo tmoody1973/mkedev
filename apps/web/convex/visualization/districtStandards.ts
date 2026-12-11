@@ -51,16 +51,23 @@ export function buildStandardsQuestion(code: string): string {
     "",
     "Reply with only a JSON object with the keys maxHeight, maxStories, frontSetback, sideSetback, rearSetback, maxFAR.",
     "Use null for any value the code does not state for this district. Do not guess.",
+    "Values must be plain numbers. If the code gives a range, a percentage or a formula for a value, use null for it.",
   ].join("\n");
 }
 
-function toNumber(value: unknown): number | undefined {
-  const n = typeof value === "number" ? value : typeof value === "string" ? parseFloat(value) : NaN;
-  return Number.isFinite(n) ? n : undefined;
+const FEET_STRING = /^\s*\d+(\.\d+)?\s*(ft\.?|feet|foot|')?\s*$/i;
+const BARE_STRING = /^\s*\d+(\.\d+)?\s*$/;
+
+// Finite numbers pass. Strings pass only when they are a plain number (with a foot unit
+// when `feet`): "45-60", "1/2" or "20% of lot depth" must never become 45, 1 or 20.
+function toNumber(value: unknown, feet: boolean): number | undefined {
+  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+  if (typeof value === "string" && (feet ? FEET_STRING : BARE_STRING).test(value)) return parseFloat(value);
+  return undefined;
 }
 
-function inRange(value: unknown, min: number, max: number, minExclusive: boolean): number | undefined {
-  const n = toNumber(value);
+function inRange(value: unknown, feet: boolean, min: number, max: number, minExclusive: boolean): number | undefined {
+  const n = toNumber(value, feet);
   if (n === undefined || n > max) return undefined;
   return (minExclusive ? n > min : n >= min) ? n : undefined;
 }
@@ -86,15 +93,15 @@ export function parseStandards(text: string): DistrictStandards {
   const obj = extractObject(text);
   if (!obj) return {};
   const out: DistrictStandards = {};
-  const maxHeight = inRange(obj.maxHeight, 0, 1000, true);
-  const maxStories = inRange(obj.maxStories, 0, 100, true);
-  const maxFAR = inRange(obj.maxFAR, 0, 50, true);
+  const maxHeight = inRange(obj.maxHeight, true, 0, 1000, true);
+  const maxStories = inRange(obj.maxStories, false, 0, 100, true);
+  const maxFAR = inRange(obj.maxFAR, false, 0, 50, true);
   if (maxHeight !== undefined) out.maxHeight = maxHeight;
   if (maxStories !== undefined) out.maxStories = maxStories;
   if (maxFAR !== undefined) out.maxFAR = maxFAR;
-  const front = inRange(obj.frontSetback, 0, 500, false);
-  const side = inRange(obj.sideSetback, 0, 500, false);
-  const rear = inRange(obj.rearSetback, 0, 500, false);
+  const front = inRange(obj.frontSetback, true, 0, 500, false);
+  const side = inRange(obj.sideSetback, true, 0, 500, false);
+  const rear = inRange(obj.rearSetback, true, 0, 500, false);
   if (front !== undefined && side !== undefined && rear !== undefined) {
     out.setbacks = { front, side, rear };
   }

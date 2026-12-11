@@ -189,6 +189,18 @@ describe('visualizerStore', () => {
       expect(z?.maxHeight).toBe(30)
       expect(z?.maxStories).toBe(3)
     })
+    it('an explicit undefined in the context does not beat a looked-up value', () => {
+      const s = useVisualizerStore.getState()
+      s.setZoningContext({ zoningDistrict: 'LB2', maxHeight: undefined })
+      s.applyDistrictStandards('LB2', { maxHeight: 45 }, ['x'])
+      expect(useVisualizerStore.getState().zoningContext?.maxHeight).toBe(45)
+    })
+    it('leaves the sources empty when nothing usable was found', () => {
+      const s = useVisualizerStore.getState()
+      s.setZoningContext({ zoningDistrict: 'LB2' })
+      s.applyDistrictStandards('LB2', {}, ['Ch 295'])
+      expect(useVisualizerStore.getState().zoningSources).toEqual([])
+    })
     it('setZoningContext clears the sources', () => {
       const s = useVisualizerStore.getState()
       s.setZoningContext({ zoningDistrict: 'LB2' })
