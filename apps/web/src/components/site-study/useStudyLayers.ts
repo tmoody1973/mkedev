@@ -35,7 +35,6 @@ const SAFETY_MS = 2500 // run the camera move anyway if the app's animation neve
 function runAfterAppCamera(map: MapboxMap, move: () => void): () => void {
   let done = false
   let settleTimer: ReturnType<typeof setTimeout> | undefined
-  let safetyTimer: ReturnType<typeof setTimeout> | undefined
   const cleanup = (): void => {
     map.off('style.load', onLoad)
     map.off('moveend', run)
@@ -53,8 +52,9 @@ function runAfterAppCamera(map: MapboxMap, move: () => void): () => void {
       if (map.isMoving()) map.once('moveend', run)
       else run()
     }, SETTLE_MS)
-    safetyTimer = setTimeout(run, SAFETY_MS)
   }
+  // Started now, not after style.load, so the move still runs if the style never reports loading.
+  const safetyTimer = setTimeout(run, SAFETY_MS)
   map.once('style.load', onLoad)
   return cleanup
 }

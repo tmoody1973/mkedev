@@ -1,16 +1,6 @@
 import type { Verdict, VerdictRow } from '@/lib/site-study/numbers'
 import type { LimitKey } from '@/stores/siteStudyStore'
 
-export const ROW_TO_LIMIT_KEY: Record<VerdictRow['key'], LimitKey> = {
-  height: 'maxHeightFt',
-  storeys: 'maxStoreys',
-  far: 'maxFar',
-  coverage: 'maxCoveragePct',
-  front: 'frontSetbackFt',
-  side: 'sideSetbackFt',
-  rear: 'rearSetbackFt',
-}
-
 /** Every limit the user may type, in table order, with its accessible label. */
 export const LIMIT_FIELDS: ReadonlyArray<{ rowKey: VerdictRow['key']; limitKey: LimitKey; rowLabel: string; label: string }> = [
   { rowKey: 'height', rowLabel: 'Height', limitKey: 'maxHeightFt', label: 'Height limit (ft)' },
@@ -41,10 +31,16 @@ const NAMED_VERDICT_CLASS: Record<Verdict, string> = {
   'Over limit': 'bg-red-300 text-stone-900',
   'No limit on record': 'bg-stone-200 text-stone-900',
   'Existing condition': 'bg-amber-200 text-stone-900',
+  'Not tested, see note': 'bg-stone-200 text-stone-900',
 }
 
 export function verdictClass(v: Verdict): string {
   return `inline-block border border-black px-1.5 py-0.5 text-xs font-semibold ${NAMED_VERDICT_CLASS[v]}`
+}
+
+/** "1 storey", "2 storeys": the count with its noun, plural unless exactly one. */
+export function plural(n: number, noun: string): string {
+  return `${fmtInt(n)} ${n === 1 ? noun : `${noun}s`}`
 }
 
 /** Whole numbers with thousands separators. */

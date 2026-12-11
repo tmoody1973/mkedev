@@ -61,7 +61,7 @@ const StreetViewModal = dynamic(
 )
 import { matchDocumentUrl } from '@/lib/documentUrls'
 import { useVisualizerStore } from '@/stores'
-import { useSiteStudyStore } from '@/stores/siteStudyStore'
+import { closeStudyThen, useSiteStudyStore } from '@/stores/siteStudyStore'
 import { SiteStudyPanel, StudyLayers } from '@/components/site-study'
 import { isSiteStudyEnabled } from '@/lib/site-study/featureSwitch'
 import { fitImage } from '@/lib/visualizer/fitImage'
@@ -671,6 +671,13 @@ export default function HomeContent() {
     // Use the agent to analyze the property
     sendMessage(`Tell me about the property at ${address}. What is the zoning and what can be built there?`)
   }, [sendMessage])
+
+  // Ask and Visualize feed the chat, which is hidden while a study is open: close the study first.
+  const handleParcelAskClosingStudy = useMemo(() => closeStudyThen(handleParcelAsk), [handleParcelAsk])
+  const handleParcelVisualizeClosingStudy = useMemo(
+    () => closeStudyThen(handleParcelVisualize),
+    [handleParcelVisualize],
+  )
 
   /**
    * Handle home selection from HomesListCard.
@@ -1550,8 +1557,8 @@ export default function HomeContent() {
             <MapContainer
               onParcelSelect={handleParcelSelect}
               onParcelClear={handleParcelClear}
-              onParcelAsk={handleParcelAsk}
-              onParcelVisualize={handleParcelVisualize}
+              onParcelAsk={handleParcelAskClosingStudy}
+              onParcelVisualize={handleParcelVisualizeClosingStudy}
               onParcelStudy={studyEnabled ? handleParcelStudy : undefined}
               onVacantLotAnalyze={handleVacantLotAnalyze}
               onVacantLotStreetView={handleVacantLotStreetView}

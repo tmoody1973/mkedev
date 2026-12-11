@@ -1,12 +1,14 @@
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ParcelRecord } from '@/lib/site-study/types'
+import { ringArea } from '@/lib/site-study/geometry'
 
 vi.mock('@/lib/site-study/parcelRecord', () => ({ fetchParcelRecord: vi.fn() }))
 
 import { fetchParcelRecord } from '@/lib/site-study/parcelRecord'
 import { installMemoryStorage, type MemoryStorage } from '@/lib/site-study/__tests__/memoryStorage'
 import {
+  closeStudyThen,
   resetSiteStudyStore,
   selectDerived,
   useDerivedStudy,
@@ -397,13 +399,14 @@ describe('selectDerived', () => {
   it('uses city lot area when positive, ring area otherwise', async () => {
     mockFetch.mockResolvedValue(record({ lotAreaSqFt: null }))
     await get().open('3920714110')
-    const fromRing = selectDerived(get())?.numbers?.far
+    const ring = selectDerived(get())
     mockFetch.mockResolvedValue(record({ lotAreaSqFt: 21600 }))
     await get().open('3920714110')
-    const fromCity = selectDerived(get())?.numbers?.far
-    expect(fromRing).toBeGreaterThan(0)
-    expect(fromCity).toBeGreaterThan(0)
-    expect(fromRing).not.toBe(fromCity)
+    const city = selectDerived(get())
+    if (!ring?.numbers || !city?.numbers) throw new Error('fixture has no numbers')
+    expect(ring.numbers.far).toBeCloseTo(ring.numbers.floorAreaSqFt / ringArea(ring.lot), 9)
+    expect(city.numbers.far).toBeCloseTo(city.numbers.floorAreaSqFt / 21600, 9)
+    expect(ring.numbers.far).not.toBe(city.numbers.far)
   })
 
   it('has no envelope without a height or storey limit, and one with', async () => {
@@ -451,5 +454,86 @@ describe('useDerivedStudy', () => {
     const first = result.current
     act(() => get().setControls({ storeys: 6 }))
     expect(result.current).not.toBe(first)
+  })
+})
+
+describe('shape that does not fit', () => {
+  const NO_BUILDING = { storeys: null, buildingAreaSqFt: null, yearBuilt: null, units: null }
+  async function openWith(controls: Partial<ReturnType<typeof get>['controls']>) {
+    mockFetch.mockResolvedValue(record({ zoning: 'ZZ-NOT-A-DISTRICT', existing: NO_BUILDING }))
+    await get().open('3920714110')
+    get().setControls({ start: 'empty', ...controls })
+    return selectDerived(get())
+  }
+
+  it('flags a courtyard whose hole does not fit the lot', async () => {
+    expect((await openWith({ shape: 'courtyard', depthFt: 60 }))?.shapeNotFitting).toBe(true)
+  })
+
+  it('does not flag a courtyard that fits', async () => {
+    expect((await openWith({ shape: 'courtyard', depthFt: 30 }))?.shapeNotFitting).toBe(false)
+  })
+
+  it('does not flag the full shape', async () => {
+    expect((await openWith({ shape: 'full', depthFt: 60 }))?.shapeNotFitting).toBe(false)
+  })
+
+  it('flags a bar deeper than the lot', async () => {
+    expect((await openWith({ shape: 'bar', depthFt: 500 }))?.shapeNotFitting).toBe(true)
+  })
+})
+
+describe('lot area source', () => {
+  it('uses the record figure when it is near the outline area', async () => {
+    mockFetch.mockResolvedValue(record({ lotAreaSqFt: 21600 }))
+    await get().open('3920714110')
+    expect(selectDerived(get())?.lotArea).toEqual({ sqFt: 21600, source: 'record', recordSqFt: 21600 })
+  })
+
+  it('uses the outline when the record is missing', async () => {
+    mockFetch.mockResolvedValue(record({ lotAreaSqFt: null }))
+    await get().open('3920714110')
+    const d = selectDerived(get())
+    expect(d?.lotArea.source).toBe('outline')
+    expect(d?.lotArea.recordSqFt).toBeNull()
+    expect(d?.lotArea.sqFt).toBeCloseTo(ringArea(d?.lot ?? []), 6)
+  })
+
+  it('uses the outline for FAR when the record is wildly too big', async () => {
+    mockFetch.mockResolvedValue(
+      record({ lotAreaSqFt: 3_446_597_880, existing: { storeys: null, buildingAreaSqFt: null, yearBuilt: null, units: null } }),
+    )
+    await get().open('3920714110')
+    const d = selectDerived(get())
+    if (!d?.numbers) throw new Error('fixture has no numbers')
+    expect(d.lotArea).toMatchObject({ source: 'outline', recordSqFt: 3_446_597_880 })
+    expect(d.numbers.far).toBeCloseTo(d.numbers.floorAreaSqFt / ringArea(d.lot), 9)
+    expect(d.numbers.far).toBeGreaterThan(0.1)
+  })
+
+  it('uses the outline when the record is less than half the outline', async () => {
+    mockFetch.mockResolvedValue(record({ lotAreaSqFt: 5000 }))
+    await get().open('3920714110')
+    expect(selectDerived(get())?.lotArea).toMatchObject({ source: 'outline', recordSqFt: 5000 })
+  })
+})
+
+describe('closeStudyThen', () => {
+  it('closes an open study first, then runs the handler with its arguments', () => {
+    useSiteStudyStore.setState({ isOpen: true, status: 'ready' })
+    const seen: boolean[] = []
+    const handler = vi.fn((x: string) => {
+      seen.push(get().isOpen)
+      return x
+    })
+    closeStudyThen(handler)('lot')
+    expect(handler).toHaveBeenCalledWith('lot')
+    expect(seen).toEqual([false])
+  })
+
+  it('just runs the handler when no study is open', () => {
+    const handler = vi.fn(() => 7)
+    expect(closeStudyThen(handler)()).toBe(7)
+    expect(get().isOpen).toBe(false)
   })
 })

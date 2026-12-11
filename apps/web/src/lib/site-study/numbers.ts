@@ -29,7 +29,7 @@ export interface StudyNumbers {
   estimatedHomes: number
 }
 
-export type Verdict = 'Within limit' | 'Over limit' | 'No limit on record' | 'Existing condition'
+export type Verdict = 'Within limit' | 'Over limit' | 'No limit on record' | 'Not tested, see note' | 'Existing condition'
 
 export interface VerdictRow {
   key: 'height' | 'storeys' | 'far' | 'coverage' | 'front' | 'side' | 'rear'
@@ -136,6 +136,7 @@ export function verdictRows(
   limits: Limits,
   hasNewPieces: boolean,
   existingOnly: Partial<Record<RowKey, boolean>>,
+  hasNote = false,
 ): VerdictRow[] {
   const spec: Array<{ key: RowKey; label: string; unit: string; limit: number | null; minimum: boolean }> = [
     { key: 'height', label: 'Height', unit: 'ft', limit: limits.maxHeightFt, minimum: false },
@@ -150,13 +151,13 @@ export function verdictRows(
     .filter((s) => s.key !== 'storeys' || limits.maxStoreys !== null)
     .map(({ key, label, unit, limit, minimum }) => {
       const yours = figureFor(n, key)
-      const verdict = judge(yours, limit, minimum, hasNewPieces, existingOnly[key] === true)
+      const verdict = judge(yours, limit, minimum, hasNewPieces, existingOnly[key] === true, hasNote)
       return { key, label, yours, limit, unit, verdict }
     })
 }
 
-function judge(yours: number, limit: number | null, isMinimum: boolean, hasNewPieces: boolean, unchanged: boolean): Verdict {
-  if (limit === null) return 'No limit on record'
+function judge(yours: number, limit: number | null, isMinimum: boolean, hasNewPieces: boolean, unchanged: boolean, hasNote: boolean): Verdict {
+  if (limit === null) return hasNote ? 'Not tested, see note' : 'No limit on record'
   const breach = isMinimum ? yours < limit - TOLERANCE : yours > limit + TOLERANCE
   if (!breach) return 'Within limit'
   return !hasNewPieces || unchanged ? 'Existing condition' : 'Over limit'

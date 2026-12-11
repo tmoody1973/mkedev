@@ -1,11 +1,17 @@
 'use client'
 
 import type { JSX } from 'react'
+import type { VerdictRow } from '@/lib/site-study/numbers'
 import { useDerivedStudy, useSiteStudyStore, type LimitKey } from '@/stores/siteStudyStore'
 import { DraftInput } from './DraftInput'
-import { LIMIT_FIELDS, fmtRowValue, parseLimit, verdictClass } from './format'
+import { LIMIT_FIELDS, fmtRowValue, parseLimit, plural, verdictClass } from './format'
 
 const DASH = '—'
+
+function yoursText(row: VerdictRow): string {
+  if (row.key === 'storeys') return plural(row.yours, 'storey')
+  return `${fmtRowValue(row.key, row.yours)}${row.unit ? ` ${row.unit}` : ''}`
+}
 
 export function NumbersTable(): JSX.Element | null {
   const derived = useDerivedStudy()
@@ -23,6 +29,7 @@ export function NumbersTable(): JSX.Element | null {
   // Always seven rows in the same order, so a limit box never unmounts while it is being typed in.
   return (
     <div data-testid="numbers-table" className="space-y-2">
+      {limits.note && <p className="text-sm">{limits.note}</p>}
       <table className="w-full border-2 border-black text-sm dark:border-white">
         <thead className="bg-stone-100 text-left dark:bg-stone-800">
           <tr>
@@ -48,7 +55,7 @@ export function NumbersTable(): JSX.Element | null {
                   </div>
                 </td>
                 <td className="p-2 font-mono">
-                  {row ? `${fmtRowValue(row.key, row.yours)}${row.unit ? ` ${row.unit}` : ''}` : DASH}
+                  {row ? yoursText(row) : DASH}
                 </td>
                 <td className="w-28 p-2">
                   <DraftInput
@@ -71,7 +78,9 @@ export function NumbersTable(): JSX.Element | null {
       {limitsSource && (
         <p className="text-xs text-stone-600 dark:text-stone-400">{limitsSource}</p>
       )}
-      {limits.note && <p className="text-sm">{limits.note}</p>}
+      <p className="text-xs text-stone-600 dark:text-stone-400">
+        Setbacks not on record are not applied.
+      </p>
     </div>
   )
 }

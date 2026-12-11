@@ -66,6 +66,10 @@ export interface DerivedStudy {
   envelope: Piece | null
   numbers: StudyNumbers | null
   rows: VerdictRow[]
+  /** True when the chosen shape does not fit, so the drawing is the full buildable area. */
+  shapeNotFitting: boolean
+  /** The lot area every figure uses, where it came from, and the city record's figure. */
+  lotArea: { sqFt: number; source: 'record' | 'outline'; recordSqFt: number | null }
 }
 
 type DerivedInput = Pick<SiteStudyState, 'record' | 'controls' | 'assumptions' | 'limits'>
@@ -76,6 +80,10 @@ const DEFAULT_GROUND_FLOOR_FT = 15
 const DEFAULT_UPPER_FLOOR_FT = 10
 const DEFAULT_STOREYS = 3
 const DEFAULT_DEPTH_FT = 60
+const SHAPES_THAT_CAN_FALL_BACK: ReadonlySet<Controls['shape']> = new Set(['bar', 'L', 'U', 'courtyard'])
+const SHAPE_FITS_SHARE = 0.99
+const RECORD_AREA_MAX_RATIO = 2
+const RECORD_AREA_MIN_RATIO = 0.5
 const OPTIONS_KEY_PREFIX = 'mkedev.siteStudy.options.'
 
 const NO_LIMITS: Limits = {
@@ -148,19 +156,48 @@ function envelopeHeight(limits: Limits, controls: Controls): number | null {
   return null
 }
 
+function groundFootprint(pieces: Piece[]): number {
+  return pieces
+    .filter((p) => p.base === 0)
+    .reduce((sum, p) => {
+      const [outer, ...holes] = p.rings
+      return sum + (outer ? ringArea(outer) - holes.reduce((a, h) => a + ringArea(h), 0) : 0)
+    }, 0)
+}
+
+/** The shape falls back to the whole buildable area when its footprint is (nearly) the full shape's. */
+function shapeFallsBack(lot: Pt[], buildable: Pt[], controls: Controls, pieces: Piece[]): boolean {
+  if (controls.start === 'keep' || !SHAPES_THAT_CAN_FALL_BACK.has(controls.shape)) return false
+  const full = groundFootprint(buildPieces(lot, buildable, { ...controls, shape: 'full' }))
+  return full > 0 && groundFootprint(pieces) >= SHAPE_FITS_SHARE * full
+}
+
+function chooseLotArea(record: ParcelRecord, lot: Pt[]): DerivedStudy['lotArea'] {
+  const outline = ringArea(lot)
+  const rec = record.lotAreaSqFt !== null && record.lotAreaSqFt > 0 ? record.lotAreaSqFt : null
+  const plausible =
+    rec !== null && rec <= RECORD_AREA_MAX_RATIO * outline && rec >= RECORD_AREA_MIN_RATIO * outline
+  return plausible
+    ? { sqFt: rec, source: 'record', recordSqFt: rec }
+    : { sqFt: outline, source: 'outline', recordSqFt: rec }
+}
+
 export function selectDerived(s: DerivedInput): DerivedStudy | null {
   const { record, controls, assumptions } = s
   if (!record) return null
   const limits = s.limits ?? NO_LIMITS
   const { frame, lot } = lotRing(record)
   const buildable = buildableRing(lot, setbacksOf(limits), controls.frontEdges)
+  const lotArea = chooseLotArea(record, lot)
   if (!buildable) {
-    return { frame, lot, buildable: null, pieces: [], envelope: null, numbers: null, rows: [] }
+    return {
+      frame, lot, buildable: null, pieces: [], envelope: null, numbers: null, rows: [],
+      shapeNotFitting: false, lotArea,
+    }
   }
   const pieces = buildPieces(lot, buildable, controls)
   const envelope = envelopePiece(buildable, envelopeHeight(limits, controls))
-  const lotAreaSqFt =
-    record.lotAreaSqFt !== null && record.lotAreaSqFt > 0 ? record.lotAreaSqFt : ringArea(lot)
+  const lotAreaSqFt = lotArea.sqFt
   const numbers = studyNumbers(pieces, lot, lotAreaSqFt, controls.frontEdges, assumptions)
   const existingPieces = pieces.filter((p) => p.origin === 'existing')
   const existingOnly =
@@ -176,7 +213,9 @@ export function selectDerived(s: DerivedInput): DerivedStudy | null {
     pieces,
     envelope,
     numbers,
-    rows: verdictRows(numbers, limits, hasNewPieces, flags),
+    rows: verdictRows(numbers, limits, hasNewPieces, flags, limits.note !== null),
+    shapeNotFitting: shapeFallsBack(lot, buildable, controls, pieces),
+    lotArea,
   }
 }
 
@@ -359,4 +398,12 @@ export const useSiteStudyStore = create<SiteStudyState>()((set, get) => ({
 export function resetSiteStudyStore(): void {
   latestOpen++
   useSiteStudyStore.setState({ ...INITIAL })
+}
+
+/** Wraps a map-popup action (Ask, Visualize) so an open study closes first; the chat it feeds is hidden while a study is open. */
+export function closeStudyThen<A extends unknown[], R>(handler: (...args: A) => R): (...args: A) => R {
+  return (...args) => {
+    if (useSiteStudyStore.getState().isOpen) useSiteStudyStore.getState().close()
+    return handler(...args)
+  }
 }

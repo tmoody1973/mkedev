@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { ParcelRecord } from '@/lib/site-study/types'
 
 const mapState = vi.hoisted(() => {
@@ -104,7 +104,7 @@ function record(patch: Partial<ParcelRecord> = {}): ParcelRecord {
     zoning: 'C9F(A)',
     lotAreaSqFt: 21600,
     outline: OUTLINE,
-    existing: null,
+    existing: { storeys: null, buildingAreaSqFt: null, yearBuilt: null, units: null },
     isCornerLot: false,
     hasHistoricCode: false,
     assessedLand: null,
@@ -118,7 +118,7 @@ const openStore = (patch: Partial<ParcelRecord> = {}): void =>
 const closeStore = (): void => useSiteStudyStore.setState({ isOpen: false })
 
 let fake: ReturnType<typeof makeFakeMap>
-let setIs3DMode: ReturnType<typeof vi.fn>
+let setIs3DMode: Mock<(v: boolean) => void>
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -256,6 +256,17 @@ describe('useStudyLayers: open and close', () => {
     flush(5000)
     expect(fake.map.fitBounds).toHaveBeenCalledTimes(1)
     expect(fake.listenerCount()).toBeLessThanOrEqual(1) // only the sync style.load listener remains
+  })
+
+  it('open from 2D: the camera fit still runs once if style.load never fires', () => {
+    openStore()
+    renderHook(() => useStudyLayers())
+    flush(2000)
+    expect(fake.map.fitBounds).not.toHaveBeenCalled()
+    flush(1000)
+    expect(fake.map.fitBounds).toHaveBeenCalledTimes(1)
+    flush(5000)
+    expect(fake.map.fitBounds).toHaveBeenCalledTimes(1)
   })
 
   it('close to 2D: easeTo waits for moveend and restores exactly the camera captured before open', () => {

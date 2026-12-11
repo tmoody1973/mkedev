@@ -1,7 +1,7 @@
 'use client'
 
 import type { JSX } from 'react'
-import { useDerivedStudy, useSiteStudyStore } from '@/stores/siteStudyStore'
+import { useDerivedStudy, useSiteStudyStore, type DerivedStudy } from '@/stores/siteStudyStore'
 import { NumbersTable } from './NumbersTable'
 import { OptionsCompare } from './OptionsCompare'
 import { StudyControls } from './StudyControls'
@@ -28,6 +28,13 @@ function Banner(): JSX.Element {
       Early estimate, not a zoning determination.
     </p>
   )
+}
+
+function lotAreaText(lot: DerivedStudy['lotArea']): string {
+  const size = `${fmtInt(lot.sqFt)} sq ft lot`
+  if (lot.source === 'record') return size
+  if (lot.recordSqFt === null) return `${size} (from map outline)`
+  return `${size} (from map outline; city record says ${fmtInt(lot.recordSqFt)} sq ft, which doesn't fit this lot)`
 }
 
 function Homes(): JSX.Element | null {
@@ -96,7 +103,7 @@ export function SiteStudyPanel(): JSX.Element | null {
         {record && (
           <p className="text-sm text-stone-600 dark:text-stone-400">
             {record.zoning}
-            {record.lotAreaSqFt !== null && ` · ${fmtInt(record.lotAreaSqFt)} sq ft lot`}
+            {derived && ` · ${lotAreaText(derived.lotArea)}`}
           </p>
         )}
       </div>
@@ -130,6 +137,10 @@ export function SiteStudyPanel(): JSX.Element | null {
     <section aria-label="Site study" className={`${SECTION_CLASS} space-y-4`}>
       {header}
       <Banner />
+      <p className="text-xs text-stone-600 dark:text-stone-400">
+        One parcel, one district: combined lots, and lots in more than one district, are not supported yet.
+        Only height, floor area ratio, coverage and setbacks are tested.
+      </p>
       <StudyControls />
       {isPlanned && (
         <p className={CARD_CLASS}>

@@ -136,11 +136,23 @@ describe('SiteStudyPanel basics', () => {
     expect(setControls).toHaveBeenCalledWith({ storeys: 5 })
   })
 
-  it('Street side moves the front edge to the next lot edge', () => {
+  it('Street side rotates every front edge, so a corner lot keeps two', () => {
+    useSiteStudyStore.setState({ setControls: original.setControls })
+    seed({ record: record({ isCornerLot: true }) })
+    useSiteStudyStore.setState({ controls: { ...useSiteStudyStore.getState().controls, frontEdges: [0, 1] } })
+    render(<SiteStudyPanel />)
+    fireEvent.click(screen.getByRole('button', { name: /Street side/ }))
+    expect(useSiteStudyStore.getState().controls.frontEdges).toEqual([1, 2])
+  })
+
+  it('Street side says it is a guess until pressed once', () => {
     seed()
     render(<SiteStudyPanel />)
-    fireEvent.click(screen.getByRole('button', { name: 'Street side' }))
+    expect(screen.getByRole('button', { name: 'Street side (guessed) – press to change' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Street side/ }))
     expect(setControls).toHaveBeenCalledWith({ frontEdges: [1] })
+    expect(screen.getByRole('button', { name: 'Street side – press to change' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /guessed/ })).toBeNull()
   })
 
   it('shape buttons set the shape and mark the chosen one pressed', () => {
@@ -350,12 +362,155 @@ describe('start choice and existing building', () => {
     unmount()
     seed({
       record: withBuilding(),
-      controls: { ...useSiteStudyStore.getState().controls, existing: { storeys: 2, areaSqFt: 5000 } },
+      controls: { ...useSiteStudyStore.getState().controls, start: 'keep', existing: { storeys: 2, areaSqFt: 5000 } },
     })
     render(<SiteStudyPanel />)
     expect(
       screen.getByText("City record says 5,000 sq ft over 2 storeys, which does not match this lot's outline. Check the figures above."),
     ).toBeTruthy()
+  })
+})
+
+describe('mismatch notice by start', () => {
+  const existing = { storeys: 2, areaSqFt: 5000 }
+  const withBad = (start: 'empty' | 'clear' | 'keep'): void =>
+    seed({
+      record: record({ existing: { storeys: 2, buildingAreaSqFt: 5000, yearBuilt: 1966, units: 4 } }),
+      controls: { ...useSiteStudyStore.getState().controls, start, existing },
+    })
+
+  it.each(['empty', 'clear'] as const)('is hidden under %s', (start) => {
+    withBad(start)
+    render(<SiteStudyPanel />)
+    expect(screen.queryByText(/does not match this lot's outline/)).toBeNull()
+  })
+
+  it('is shown under keep', () => {
+    withBad('keep')
+    render(<SiteStudyPanel />)
+    expect(screen.getByText(/does not match this lot's outline/)).toBeTruthy()
+  })
+})
+
+describe('spec copy', () => {
+  it('says one parcel, one district and what is tested', () => {
+    seed()
+    render(<SiteStudyPanel />)
+    expect(screen.getByText(/One parcel, one district/)).toBeTruthy()
+    expect(screen.getByText(/Only height, floor area ratio, coverage and setbacks are tested/)).toBeTruthy()
+  })
+
+  it('Clear and rebuild states what is removed', () => {
+    seed({
+      record: record({ existing: { storeys: 1, buildingAreaSqFt: 4000, yearBuilt: 1966, units: 4 } }),
+      controls: { ...useSiteStudyStore.getState().controls, start: 'clear', existing: { storeys: 1, areaSqFt: 4000 } },
+    })
+    render(<SiteStudyPanel />)
+    expect(screen.getByText('Removed: 4,000 sq ft, 1 storey, built 1966.')).toBeTruthy()
+  })
+
+  it('has no removed line under Empty lot', () => {
+    seed()
+    render(<SiteStudyPanel />)
+    expect(screen.queryByText(/^Removed:/)).toBeNull()
+  })
+})
+
+describe('shape that does not fit', () => {
+  const controls = (patch: object) => ({ ...useSiteStudyStore.getState().controls, ...patch })
+
+  it('says so near the shape buttons, with the depth', () => {
+    seed({ limits: { ...LIMITS, maxHeightFt: null, maxFar: null }, controls: controls({ shape: 'courtyard', depthFt: 60 }) })
+    render(<SiteStudyPanel />)
+    expect(screen.getByText("This shape doesn't fit at 60 ft depth; showing the full buildable area.")).toBeTruthy()
+  })
+
+  it('is silent when the shape fits', () => {
+    seed({ limits: { ...LIMITS, maxHeightFt: null, maxFar: null }, controls: controls({ shape: 'courtyard', depthFt: 30 }) })
+    render(<SiteStudyPanel />)
+    expect(screen.queryByText(/doesn't fit/)).toBeNull()
+  })
+})
+
+describe('lot area header', () => {
+  it('is unchanged when the record is used', () => {
+    seed()
+    render(<SiteStudyPanel />)
+    expect(screen.getByText('C9F(A) · 21,600 sq ft lot')).toBeTruthy()
+  })
+
+  it('names the outline and the record when the record does not fit', () => {
+    seed({ record: record({ lotAreaSqFt: 3_446_597_880 }) })
+    render(<SiteStudyPanel />)
+    const derived = selectDerived(useSiteStudyStore.getState())
+    expect(derived?.lotArea.source).toBe('outline')
+    expect(
+      screen.getByText(
+        /^C9F\(A\) · [\d,]+ sq ft lot \(from map outline; city record says 3,446,597,880 sq ft, which doesn't fit this lot\)$/,
+      ),
+    ).toBeTruthy()
+  })
+
+  it('computes FAR against the outline for a garbage record', () => {
+    seed({ record: record({ lotAreaSqFt: 3_446_597_880 }), limits: { ...LIMITS, maxFar: 0.01 } })
+    render(<SiteStudyPanel />)
+    expect(within(screen.getByTestId('row-far')).getByText('Over limit')).toBeTruthy()
+  })
+})
+
+describe('limits not tested', () => {
+  const NOTE = 'Coverage is 70% or 85% depending on the building type.'
+
+  it('says Not tested, see note on blank rows when the district has a note', () => {
+    seed({ limits: { ...LIMITS, note: NOTE } })
+    render(<SiteStudyPanel />)
+    expect(within(screen.getByTestId('row-coverage')).getByText('Not tested, see note')).toBeTruthy()
+    expect(screen.queryByText('No limit on record')).toBeNull()
+  })
+
+  it('keeps No limit on record when there is no note', () => {
+    seed()
+    render(<SiteStudyPanel />)
+    expect(within(screen.getByTestId('row-coverage')).getByText('No limit on record')).toBeTruthy()
+  })
+
+  it('puts the note above the numbers table', () => {
+    seed({ limits: { ...LIMITS, note: NOTE } })
+    render(<SiteStudyPanel />)
+    const note = screen.getByText(NOTE)
+    const table = screen.getByRole('table')
+    expect(note.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('captions the faint zoning outline', () => {
+    seed()
+    render(<SiteStudyPanel />)
+    expect(screen.getByText('Setbacks not on record are not applied.')).toBeTruthy()
+  })
+})
+
+describe('plural storeys in the panel', () => {
+  it('says 1 storey, not 1 storeys', () => {
+    seed({
+      record: record({ existing: { storeys: 1, buildingAreaSqFt: 4000, yearBuilt: null, units: 1 } }),
+      controls: { ...useSiteStudyStore.getState().controls, start: 'keep', existing: { storeys: 1, areaSqFt: 4000 } },
+    })
+    render(<SiteStudyPanel />)
+    const text = screen.getByRole('region', { name: 'Existing building' }).textContent ?? ''
+    expect(text).toContain('1 storey')
+    expect(text).not.toContain('1 storeys')
+  })
+})
+
+describe('saved options keep the new wording', () => {
+  it('shows Not tested, see note in the compare table', () => {
+    seed({ limits: { ...LIMITS, note: 'Depends on building type.' } })
+    const base = useSiteStudyStore.getState()
+    const derived = selectDerived(base)
+    if (!derived?.numbers) throw new Error('fixture has no numbers')
+    const option: SavedOption = { id: 'A', controls: base.controls, numbers: derived.numbers, rows: derived.rows }
+    render(<OptionsCompare options={[option]} onRemove={removeOption} />)
+    expect(screen.getAllByText('Not tested, see note').length).toBeGreaterThan(0)
   })
 })
 

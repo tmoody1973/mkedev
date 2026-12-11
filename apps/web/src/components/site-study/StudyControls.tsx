@@ -1,12 +1,12 @@
 'use client'
 
-import type { JSX, ReactNode } from 'react'
+import { useState, type JSX, type ReactNode } from 'react'
 import { ringArea } from '@/lib/site-study/geometry'
 import { recordMismatch } from '@/lib/site-study/numbers'
 import type { ShapeKind, StartKind, Use } from '@/lib/site-study/pieces'
 import { useDerivedStudy, useSiteStudyStore } from '@/stores/siteStudyStore'
 import { DraftInput } from './DraftInput'
-import { FIELD_CLASS, chipClass, fmtInt, parsePositive, parseWholeNumber } from './format'
+import { FIELD_CLASS, chipClass, fmtInt, parsePositive, parseWholeNumber, plural } from './format'
 
 const SHAPES: ReadonlyArray<{ kind: ShapeKind; label: string }> = [
   { kind: 'full', label: 'Full lot' },
@@ -38,6 +38,7 @@ export function StudyControls(): JSX.Element | null {
   const record = useSiteStudyStore((s) => s.record)
   const controls = useSiteStudyStore((s) => s.controls)
   const setControls = useSiteStudyStore((s) => s.setControls)
+  const [streetPressed, setStreetPressed] = useState(false)
 
   if (!record || !derived) return null
 
@@ -93,6 +94,13 @@ export function StudyControls(): JSX.Element | null {
             This lot has a historic designation on record. Demolition needs city approval.
           </p>
         )}
+        {controls.start === 'clear' && shownExisting && (
+          <p className="text-sm">
+            {`Removed: ${fmtInt(shownExisting.areaSqFt)} sq ft, ${plural(shownExisting.storeys, 'storey')}${
+              record.existing.yearBuilt !== null ? `, built ${record.existing.yearBuilt}` : ''
+            }.`}
+          </p>
+        )}
       </section>
 
       {hasBuilding && shownExisting && (
@@ -100,7 +108,7 @@ export function StudyControls(): JSX.Element | null {
           <p>
             City record says{' '}
             <span className="font-mono">{fmtInt(shownExisting.areaSqFt)} sq ft</span> over{' '}
-            <span className="font-mono">{shownExisting.storeys}</span> storeys
+            <span className="font-mono">{plural(shownExisting.storeys, 'storey')}</span>
             {record.existing.yearBuilt !== null && (
               <>, <span>built {record.existing.yearBuilt}</span></>
             )}
@@ -116,9 +124,9 @@ export function StudyControls(): JSX.Element | null {
                 parse={parsePositive} onCommit={(n) => editExisting({ areaSqFt: n })} />
             </Field>
           </div>
-          {mismatch && (
+          {mismatch && controls.start === 'keep' && (
             <p className="border-2 border-black bg-amber-100 p-2 dark:border-white dark:text-stone-900">
-              {`City record says ${fmtInt(shownExisting.areaSqFt)} sq ft over ${shownExisting.storeys} storeys, which does not match this lot's outline. Check the figures above.`}
+              {`City record says ${fmtInt(shownExisting.areaSqFt)} sq ft over ${plural(shownExisting.storeys, 'storey')}, which does not match this lot's outline. Check the figures above.`}
             </p>
           )}
         </section>
@@ -135,6 +143,13 @@ export function StudyControls(): JSX.Element | null {
               </button>
             ))}
           </div>
+          {derived.shapeNotFitting && (
+            <p role="status" className="border-2 border-black bg-amber-100 p-2 text-sm dark:border-white dark:text-stone-900">
+              {`This shape doesn't fit${
+                SHAPES_WITH_DEPTH.has(controls.shape) ? ` at ${fmtInt(controls.depthFt)} ft depth` : ''
+              }; showing the full buildable area.`}
+            </p>
+          )}
         </section>
       )}
 
@@ -200,10 +215,13 @@ export function StudyControls(): JSX.Element | null {
 
         {/* ponytail: button, not a tap on the map; add map tapping if people ask */}
         <button type="button" className={chipClass(false)}
-          onClick={() =>
-            setControls({ frontEdges: [((controls.frontEdges[0] ?? 0) + 1) % derived.lot.length] })
-          }>
-          Street side
+          onClick={() => {
+            const n = derived.lot.length
+            const current = controls.frontEdges.length > 0 ? controls.frontEdges : [0]
+            setControls({ frontEdges: current.map((i) => (i + 1) % n) })
+            setStreetPressed(true)
+          }}>
+          {streetPressed ? 'Street side – press to change' : 'Street side (guessed) – press to change'}
         </button>
       </section>
     </div>

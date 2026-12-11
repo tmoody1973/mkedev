@@ -163,6 +163,17 @@ describe('verdictRows', () => {
     expect(rows.every((r) => r.limit === null)).toBe(true)
   })
 
+  it('says Not tested, see note on blank limits when the district has a note', () => {
+    const rows = verdictRows(full, { ...NO_LIMITS, maxHeightFt: 50 }, true, {}, true)
+    expect(rows.find((r) => r.key === 'height')?.verdict).not.toBe('Not tested, see note')
+    expect(rows.filter((r) => r.key !== 'height').every((r) => r.verdict === 'Not tested, see note')).toBe(true)
+  })
+
+  it('keeps No limit on record on blank limits when there is no note', () => {
+    const rows = verdictRows(full, { ...NO_LIMITS }, true, {}, false)
+    expect(rows.every((r) => r.verdict === 'No limit on record')).toBe(true)
+  })
+
   it('includes the storeys row only when maxStoreys is set, with exact labels and units', () => {
     const rows = verdictRows(full, { ...NO_LIMITS, maxStoreys: 10 }, true, {})
     expect(rows.map((r) => r.key)).toEqual(['height', 'storeys', 'far', 'coverage', 'front', 'side', 'rear'])
