@@ -300,6 +300,13 @@ describe('buildPieces: keep the existing building', () => {
     expect(floorsBy(pieces, 'new')).toBe(0)
   })
 
+  it('keeps the stated floor area when the storey count is clamped', () => {
+    const pieces = buildPieces(LOT, LOT, { ...KEEP, existing: { storeys: 60, areaSqFt: 30000 } })
+    expect(floorsBy(pieces, 'existing')).toBe(40)
+    const keptArea = totalFloorArea(pieces.filter((p) => p.origin === 'existing'))
+    expect(keptArea).toBeCloseTo(30000, 3)
+  })
+
   it('behaves like empty when there is no existing building', () => {
     const keep = buildPieces(LOT, LOT, { ...BASE, start: 'keep', existing: null })
     expect(keep).toEqual(buildPieces(LOT, LOT, BASE))

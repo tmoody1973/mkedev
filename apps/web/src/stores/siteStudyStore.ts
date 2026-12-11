@@ -443,13 +443,54 @@ export const useSiteStudyStore = create<SiteStudyState>()((set, get) => ({
 /** Test helper: back to the empty, closed study (does not touch storage). */
 export function resetSiteStudyStore(): void {
   latestOpen++
+  clearTimeout(afterCloseTimer)
+  afterCloseTimer = undefined
+  afterClose = []
   useSiteStudyStore.setState({ ...INITIAL })
 }
 
-/** Wraps a map-popup action (Ask, Visualize) so an open study closes first; the chat it feeds is hidden while a study is open. */
-export function closeStudyThen<A extends unknown[], R>(handler: (...args: A) => R): (...args: A) => R {
+// ponytail: module-level queue, not store state, so no function ever sits in the Zustand state.
+/** runAfterAppCamera's 2500 ms safety + the 800 ms restore ease + margin; only matters if the hook never signals. */
+export const CLOSE_FALLBACK_MS = 3500
+let afterClose: Array<() => void> = []
+let afterCloseTimer: ReturnType<typeof setTimeout> | undefined
+
+function flushAfterClose(): void {
+  clearTimeout(afterCloseTimer)
+  afterCloseTimer = undefined
+  const queued = afterClose
+  afterClose = []
+  queued.forEach((run) => {
+    try {
+      run()
+    } catch (error) {
+      console.error('[site-study] action queued behind the study close failed', error)
+    }
+  })
+}
+
+/** useStudyLayers calls this once the close's camera restore has finished (or there was nothing to restore). */
+export function signalStudyCameraRestored(): void {
+  flushAfterClose()
+}
+
+/**
+ * Wraps an action that must not fight the study's camera: address select, conversation select,
+ * parcel Ask, parcel Visualize. With no study open it runs at once. With one open it closes the
+ * study and runs the action only after the close's camera restore has finished (signalled by
+ * useStudyLayers, or after CLOSE_FALLBACK_MS if nothing signals), so the restore cannot undo the
+ * action's own camera move. Any return value is dropped, because the call may be deferred.
+ */
+export function closeStudyThen<A extends unknown[]>(handler: (...args: A) => unknown): (...args: A) => void {
   return (...args) => {
-    if (useSiteStudyStore.getState().isOpen) useSiteStudyStore.getState().close()
-    return handler(...args)
+    const { isOpen, close } = useSiteStudyStore.getState()
+    // Not open and nothing waiting: run now. A restore still in flight keeps its place in line.
+    if (!isOpen && afterClose.length === 0) {
+      handler(...args)
+      return
+    }
+    afterClose.push(() => void handler(...args))
+    afterCloseTimer ??= setTimeout(flushAfterClose, CLOSE_FALLBACK_MS)
+    if (isOpen) close()
   }
 }

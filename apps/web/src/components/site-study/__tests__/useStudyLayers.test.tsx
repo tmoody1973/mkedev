@@ -28,7 +28,7 @@ vi.mock('@/contexts/MapContext', async () => {
   }
 })
 
-import { resetSiteStudyStore, selectDerived, useSiteStudyStore } from '@/stores/siteStudyStore'
+import { closeStudyThen, resetSiteStudyStore, selectDerived, useSiteStudyStore } from '@/stores/siteStudyStore'
 import { STUDY_IDS, updateStudyData, useStudyLayers } from '../useStudyLayers'
 
 type Handler = () => void
@@ -240,6 +240,45 @@ describe('useStudyLayers: open and close', () => {
     expect(setIs3DMode).not.toHaveBeenCalled()
     expect(fake.map.easeTo).toHaveBeenCalledTimes(1)
     expect(fake.map.easeTo.mock.calls[0][0]).toMatchObject({ zoom: ORIGINAL.zoom, pitch: ORIGINAL.pitch })
+  })
+
+  it('signals that the close is done only after the restore ease finishes (moveend)', () => {
+    mapState.is3DMode = true
+    openStore()
+    const { rerender } = renderHook(() => useStudyLayers())
+    fake.moveCameraToStudy()
+    const action = vi.fn()
+    act(() => closeStudyThen(action)())
+    rerender()
+    expect(fake.map.easeTo).toHaveBeenCalledTimes(1)
+    expect(action).not.toHaveBeenCalled()
+    act(() => fake.fire('moveend'))
+    expect(action).toHaveBeenCalledTimes(1)
+    flush(5000)
+    expect(action).toHaveBeenCalledTimes(1)
+  })
+
+  it('signals after the ease duration even if moveend never comes', () => {
+    mapState.is3DMode = true
+    openStore()
+    const { rerender } = renderHook(() => useStudyLayers())
+    const action = vi.fn()
+    act(() => closeStudyThen(action)())
+    rerender()
+    flush(799)
+    expect(action).not.toHaveBeenCalled()
+    flush(101)
+    expect(action).toHaveBeenCalledTimes(1)
+  })
+
+  it('signals straight away when there is nothing to restore', () => {
+    openStore()
+    const action = vi.fn()
+    act(() => closeStudyThen(action)()) // no hook mounted yet, so no view was remembered
+    expect(action).not.toHaveBeenCalled()
+    renderHook(() => useStudyLayers())
+    expect(fake.map.easeTo).not.toHaveBeenCalled()
+    expect(action).toHaveBeenCalledTimes(1)
   })
 
   it('a second lot does not overwrite the remembered camera', () => {
