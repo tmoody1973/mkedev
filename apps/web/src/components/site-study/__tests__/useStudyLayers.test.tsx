@@ -204,6 +204,32 @@ describe('useStudyLayers: open and close', () => {
     })
   })
 
+  it('reopening before the restore has run keeps the original view for the next close', () => {
+    openStore()
+    const { rerender } = renderHook(() => useStudyLayers())
+    act(() => fake.fire('style.load'))
+    flush()
+    fake.moveCameraToStudy()
+    act(() => closeStore())
+    rerender()
+    // the restore is still waiting for style.load; a second study opens now
+    act(() => openStore({ taxKey: '1111111111' }))
+    rerender()
+    act(() => fake.fire('style.load'))
+    flush()
+    fake.moveCameraToStudy()
+    fake.map.easeTo.mockClear()
+    act(() => closeStore())
+    rerender()
+    act(() => fake.fire('style.load'))
+    flush()
+    expect(fake.map.easeTo).toHaveBeenCalledTimes(1)
+    expect(fake.map.easeTo.mock.calls[0][0]).toMatchObject({
+      center: [ORIGINAL.center.lng, ORIGINAL.center.lat],
+      zoom: ORIGINAL.zoom,
+    })
+  })
+
   it('closing after opening from 3D leaves the mode alone and eases straight back', () => {
     mapState.is3DMode = true
     openStore()
@@ -400,6 +426,16 @@ describe('useStudyLayers: drawing reliability', () => {
     act(() => fake.fire('style.load'))
     expect(fake.layers.has(STUDY_IDS.blocks)).toBe(true)
     expect(tallest(blocksData())).toBeCloseTo(expectedTallest(), 5)
+  })
+
+  it('removes the drawn block when the open study stops being ready (another lot is loading)', () => {
+    mapState.is3DMode = true
+    openStore()
+    renderHook(() => useStudyLayers())
+    expect(fake.layers.has(STUDY_IDS.blocks)).toBe(true)
+    act(() => useSiteStudyStore.setState({ record: null, status: 'loading' }))
+    expect(fake.layers.size).toBe(0)
+    expect(fake.sources.size).toBe(0)
   })
 
   it('a pending retry is dropped when the study closes', () => {
