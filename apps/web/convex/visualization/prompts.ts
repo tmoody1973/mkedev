@@ -1,0 +1,203 @@
+// Prompt builders for the site visualizer. Pure functions, no Convex imports.
+
+// Milwaukee standard dimensions for scale reference
+export const MILWAUKEE_SCALE_REFERENCES = {
+  // Standard Milwaukee residential lot (varies by neighborhood)
+  typicalResidentialLotWidth: 40, // feet (30-50ft typical)
+  typicalResidentialLotDepth: 120, // feet (100-150ft typical)
+  // Street widths
+  residentialStreetWidth: 66, // feet (standard right-of-way)
+  arterialStreetWidth: 80, // feet
+  alleywayWidth: 16, // feet
+  // Building references
+  typicalStoryHeight: 10, // feet per story (residential)
+  commercialStoryHeight: 12, // feet per story (commercial)
+  singleFamilyHomeWidth: 25, // feet (typical narrow lot home)
+  // Infrastructure
+  sidewalkWidth: 5, // feet
+  parkingSpaceWidth: 9, // feet
+  parkingSpaceLength: 18, // feet
+};
+
+/**
+ * Estimate lot dimensions from square footage.
+ * Uses common Milwaukee lot aspect ratios (typically 1:3 for residential).
+ */
+export function estimateLotDimensions(sqFt: number): { width: number; depth: number } {
+  // Milwaukee residential lots typically have 1:3 width-to-depth ratio
+  // For a 4800 sq ft lot, that's about 40ft x 120ft
+  const aspectRatio = 3; // depth = 3x width
+  const width = Math.sqrt(sqFt / aspectRatio);
+  const depth = width * aspectRatio;
+  return {
+    width: Math.round(width),
+    depth: Math.round(depth),
+  };
+}
+
+/**
+ * Build zoning-aware prompt for image generation.
+ * Injects zoning constraints and real-world scale references to ensure
+ * accurate, proportional visualizations.
+ */
+export function buildEnhancedPrompt(
+  userPrompt: string,
+  zoningContext?: {
+    zoningDistrict?: string;
+    zoningCategory?: string;
+    maxHeight?: number;
+    maxStories?: number;
+    setbacks?: { front: number; side: number; rear: number };
+    maxFAR?: number;
+    overlayZones?: string[];
+    historicDistrict?: boolean;
+    neighborhood?: string;
+    lotSizeSqFt?: number;
+    lotDimensions?: { width: number; depth: number };
+  },
+  address?: string,
+  maskDescription?: string,
+  viewType?: 'aerial' | 'street' | 'unknown'
+): string {
+  const parts: string[] = [];
+
+  // Calculate or use provided lot dimensions
+  let lotDims = zoningContext?.lotDimensions;
+  if (!lotDims && zoningContext?.lotSizeSqFt) {
+    lotDims = estimateLotDimensions(zoningContext.lotSizeSqFt);
+  }
+
+  // View/Scale context - CRITICAL for proper generation
+  parts.push("IMAGE CONTEXT:");
+  if (viewType === 'aerial') {
+    parts.push("- View Type: Aerial/satellite view from above");
+    parts.push("- Scale: Buildings should appear as they would from above, showing rooftops");
+  } else if (viewType === 'street') {
+    parts.push("- View Type: Street-level perspective view");
+    parts.push("- Scale: Buildings should appear at human scale, showing facades");
+  } else {
+    parts.push("- View Type: Map screenshot - treat as aerial/birds-eye view");
+    parts.push("- Scale: Match the scale of existing buildings visible in the image");
+  }
+
+  // REAL-WORLD SCALE REFERENCES - CRITICAL for accurate proportions
+  parts.push("\nSCALE REFERENCE (use these measurements for accurate proportions):");
+
+  if (lotDims) {
+    parts.push(`- LOT SIZE: ${lotDims.width}ft wide x ${lotDims.depth}ft deep (${zoningContext?.lotSizeSqFt ? `${zoningContext.lotSizeSqFt.toLocaleString()} sq ft` : `~${lotDims.width * lotDims.depth} sq ft`})`);
+  }
+
+  // Standard Milwaukee measurements
+  parts.push(`- STREET WIDTH: ${MILWAUKEE_SCALE_REFERENCES.residentialStreetWidth}ft (standard Milwaukee residential street)`);
+  parts.push(`- SIDEWALK: ${MILWAUKEE_SCALE_REFERENCES.sidewalkWidth}ft wide`);
+  parts.push(`- STORY HEIGHT: ${MILWAUKEE_SCALE_REFERENCES.typicalStoryHeight}-${MILWAUKEE_SCALE_REFERENCES.commercialStoryHeight}ft per floor`);
+
+  if (zoningContext?.maxHeight) {
+    const estimatedStories = Math.floor(zoningContext.maxHeight / MILWAUKEE_SCALE_REFERENCES.typicalStoryHeight);
+    parts.push(`- MAX BUILDING: ${zoningContext.maxHeight}ft tall (~${estimatedStories} stories)`);
+  }
+
+  // Site context
+  parts.push("\nSITE CONTEXT:");
+  if (address) {
+    parts.push(`- Address: ${address}, Milwaukee, WI`);
+  }
+  if (zoningContext?.neighborhood) {
+    parts.push(`- Neighborhood: ${zoningContext.neighborhood}`);
+  }
+
+  // Mask/Edit region - CRITICAL for telling Gemini WHERE to modify
+  if (maskDescription) {
+    parts.push("\nEDIT REGION:");
+    parts.push(`- Modify ONLY ${maskDescription}`);
+    parts.push("- Keep all other areas of the image EXACTLY as they are");
+    parts.push("- The second image shows the mask: white areas = MODIFY, black areas = KEEP UNCHANGED");
+  }
+
+  // Zoning constraints
+  if (zoningContext) {
+    parts.push("\nZONING CONSTRAINTS (generated image MUST comply):");
+
+    if (zoningContext.zoningDistrict) {
+      const category = zoningContext.zoningCategory
+        ? ` (${zoningContext.zoningCategory})`
+        : "";
+      parts.push(`- Zoning District: ${zoningContext.zoningDistrict}${category}`);
+    }
+
+    if (zoningContext.maxHeight) {
+      parts.push(`- Maximum Height: ${zoningContext.maxHeight} feet`);
+    }
+
+    if (zoningContext.maxStories) {
+      parts.push(`- Maximum Stories: ${zoningContext.maxStories}`);
+    }
+
+    if (zoningContext.setbacks) {
+      parts.push(`- Setbacks: Front ${zoningContext.setbacks.front}ft, Side ${zoningContext.setbacks.side}ft, Rear ${zoningContext.setbacks.rear}ft`);
+      // Calculate buildable area
+      if (lotDims) {
+        const buildableWidth = lotDims.width - (zoningContext.setbacks.side * 2);
+        const buildableDepth = lotDims.depth - zoningContext.setbacks.front - zoningContext.setbacks.rear;
+        parts.push(`- Buildable Footprint: ~${buildableWidth}ft x ${buildableDepth}ft (${Math.round(buildableWidth * buildableDepth).toLocaleString()} sq ft)`);
+      }
+    }
+
+    if (zoningContext.maxFAR) {
+      parts.push(`- Floor Area Ratio (FAR): ${zoningContext.maxFAR}`);
+      // Calculate max building area
+      if (zoningContext.lotSizeSqFt) {
+        const maxBuildingArea = Math.round(zoningContext.lotSizeSqFt * zoningContext.maxFAR);
+        parts.push(`- Max Total Floor Area: ${maxBuildingArea.toLocaleString()} sq ft`);
+      }
+    }
+
+    if (zoningContext.overlayZones && zoningContext.overlayZones.length > 0) {
+      parts.push(`- Overlay Zones: ${zoningContext.overlayZones.join(", ")}`);
+    }
+
+    if (zoningContext.historicDistrict) {
+      parts.push("- Historic District: Yes - must be architecturally compatible with surrounding historic buildings");
+    }
+  }
+
+  // Architectural context with scale instructions
+  parts.push("\nARCHITECTURAL CONTEXT:");
+  parts.push("- Milwaukee urban context");
+  parts.push("- CRITICAL: Use the SCALE REFERENCE measurements above for accurate proportions");
+  parts.push("- A typical Milwaukee house is 25-30ft wide on a 40ft lot");
+  parts.push("- Streets in the image are approximately 66ft wide (curb to curb)");
+  parts.push("- Use parked cars as scale reference (approximately 15ft long, 6ft wide)");
+  parts.push("- Match the EXACT scale of surrounding buildings in the image");
+
+  // User request
+  parts.push("\nUSER REQUEST:");
+  parts.push(userPrompt);
+
+  // Generation instructions with scale emphasis
+  parts.push("\nGENERATION INSTRUCTIONS:");
+  parts.push("Generate a photorealistic architectural visualization that:");
+  parts.push("1. ONLY modifies the specified edit region (masked area)");
+  parts.push("2. Preserves ALL existing buildings, streets, and features outside the mask");
+  parts.push("3. Matches the EXACT perspective and lighting of the source image");
+  parts.push("4. Uses ACCURATE PROPORTIONS based on the scale references provided");
+  parts.push("5. Ensures buildings match real-world dimensions (not oversized or undersized)");
+  parts.push("6. Blends seamlessly with the surrounding context");
+  parts.push("7. Complies with all zoning constraints listed above");
+  parts.push("8. If showing a building, ensure it fits within the lot dimensions specified");
+
+  return parts.join("\n");
+}
+
+/**
+ * Build the prompt for a "refine" pass: one image in, one targeted change out.
+ */
+export function buildRefinePrompt(instruction: string): string {
+  return [
+    "Edit the provided image of a Milwaukee site.",
+    `Requested change: ${instruction}`,
+    "Keep everything else in the image exactly as it is.",
+    "Match the existing perspective, lighting and scale.",
+    "Return the full edited image, photorealistic.",
+  ].join("\n");
+}
