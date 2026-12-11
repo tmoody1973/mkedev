@@ -32,6 +32,8 @@ export interface GroundedResponse {
   answer: string;
   /** Citations from source documents */
   citations: Citation[];
+  /** True when the model cited at least one real document (before any stand-in citation is added) */
+  grounded?: boolean;
   /** Confidence score (0-1) */
   confidence: number;
   /** Source documents used */

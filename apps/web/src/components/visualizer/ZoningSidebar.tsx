@@ -2,16 +2,18 @@
 
 import { MapPin, Building2, Ruler, Layers } from 'lucide-react';
 import { useVisualizerStore } from '@/stores';
+import { standardsMessage } from '@/lib/visualizer/standardsMessage';
 
 /**
  * ZoningSidebar - Display zoning constraints for the selected parcel
  */
 export function ZoningSidebar() {
-  const { address, zoningContext, zoningSources, isLoadingStandards } = useVisualizerStore();
+  const { address, zoningContext, zoningSources, isLoadingStandards, standardsLookupFailed } = useVisualizerStore();
   const hasNumbers = Boolean(
     zoningContext && (zoningContext.maxHeight || zoningContext.maxStories || zoningContext.maxFAR || zoningContext.setbacks),
   );
   const code = zoningContext?.zoningDistrict;
+  const message = standardsMessage({ code, loading: isLoadingStandards, failed: standardsLookupFailed, hasNumbers });
 
   return (
     <aside className="w-72 bg-stone-50 dark:bg-stone-850 border-l-2 border-stone-300 dark:border-stone-600 overflow-y-auto">
@@ -76,12 +78,7 @@ export function ZoningSidebar() {
                 </p>
               </div>
 
-              {isLoadingStandards && code && (
-                <p className="text-sm text-stone-500 dark:text-stone-400">Looking up {code} standards…</p>
-              )}
-              {!isLoadingStandards && !hasNumbers && code && (
-                <p className="text-sm text-stone-500 dark:text-stone-400">No dimensional standards found for {code}.</p>
-              )}
+              {message && <p className="text-sm text-stone-500 dark:text-stone-400">{message}</p>}
 
               <div className="grid grid-cols-2 gap-2 text-sm">
                 {zoningContext.maxHeight && (

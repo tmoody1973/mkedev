@@ -15,7 +15,7 @@ import { X, Camera, Download, Loader2, Maximize2, Sparkles } from "lucide-react"
 import { cn } from "@/lib/utils";
 import { useVisualizerStore } from "@/stores";
 import { fitImage } from "@/lib/visualizer/fitImage";
-import { resolveCaptureLocation, streetViewCaptureDetails } from "@/lib/visualizer/streetViewLocation";
+import { resolveCaptureLocation, streetViewCaptureDetails, isSameSite } from "@/lib/visualizer/streetViewLocation";
 
 interface StreetViewModalProps {
   isOpen: boolean;
@@ -116,6 +116,7 @@ export function StreetViewModal({
   const streetViewRef = useRef<HTMLDivElement>(null);
   const panoramaRef = useRef<StreetViewPanoramaInstance | null>(null);
   const geocodedRef = useRef<{ lat: number; lng: number } | null>(null);
+  const startRef = useRef<{ lat: number; lng: number } | null>(null); // where Street View opened
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const { addScreenshot, selectScreenshot, openVisualizer } = useVisualizerStore();
@@ -188,6 +189,7 @@ export function StreetViewModal({
                 }
               );
               panoramaRef.current = panorama;
+              startRef.current = latLng;
               setIsLoading(false);
             } else if (coordinatesAreApproximate && address) {
               // The passed coordinates are only a rough stand-in: never show a different place.
@@ -362,7 +364,12 @@ export function StreetViewModal({
           const location = getCaptureLocation();
 
           // Add to visualizer gallery, select it, and open the editor
-          const id = addScreenshot(fitted, streetViewCaptureDetails({ address, location, zoneCode }));
+          const id = addScreenshot(fitted, streetViewCaptureDetails({
+            address,
+            location,
+            // The district belongs to the parcel Street View opened on, not to wherever the camera walked.
+            zoneCode: isSameSite(startRef.current, location) ? zoneCode : undefined,
+          }));
           selectScreenshot(id);
 
           setCapturedImageUrl(null);

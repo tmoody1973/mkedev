@@ -16,6 +16,8 @@ export interface LookupResult {
   code: string;
   standards: DistrictStandards;
   sources: string[];
+  /** True when the lookup itself failed, as opposed to finding nothing. */
+  failed?: boolean;
 }
 
 interface CachedRow {
@@ -29,7 +31,7 @@ interface CachedRow {
 // Narrow view of the document-question reply (convex/ingestion/types.ts RAGResult).
 interface DocAnswer {
   success: boolean;
-  response?: { answer: string; citations: Array<{ sourceName: string }> };
+  response?: { answer: string; citations: Array<{ sourceName: string }>; grounded?: boolean };
   error?: { message: string };
 }
 
@@ -40,6 +42,18 @@ export function normalizeDistrictCode(raw: string): string | null {
   const code = raw.trim().toUpperCase();
   // Brackets are allowed: Milwaukee's downtown districts are written like C9F(A).
   return /^[A-Z][A-Z0-9()-]{1,9}$/.test(code) ? code : null;
+}
+
+/**
+ * Numbers count only when the model cited a real document for them. Without
+ * that, the answer is the model's own guess and is neither shown nor saved.
+ */
+export function standardsToKeep(
+  parsed: DistrictStandards,
+  sources: string[],
+  grounded: boolean | undefined
+): { standards: DistrictStandards; sources: string[] } {
+  return grounded ? { standards: parsed, sources } : { standards: {}, sources: [] };
 }
 
 export function buildStandardsQuestion(code: string): string {
@@ -187,11 +201,11 @@ export const lookup = action({
     });
     if (!answer.success || !answer.response) {
       console.error("District standards lookup failed:", code, answer.error?.message);
-      return { code, standards: {}, sources: [] };
+      return { code, standards: {}, sources: [], failed: true };
     }
 
-    const standards = parseStandards(answer.response.answer);
-    const sources = Array.from(new Set(answer.response.citations.map((c) => c.sourceName))).slice(0, MAX_SOURCES);
+    const cited = Array.from(new Set(answer.response.citations.map((c) => c.sourceName))).slice(0, MAX_SOURCES);
+    const { standards, sources } = standardsToKeep(parseStandards(answer.response.answer), cited, answer.response.grounded);
     await ctx.runMutation(internal.visualization.districtStandards.save, { code, ...standards, sources });
     return { code, standards, sources };
   },

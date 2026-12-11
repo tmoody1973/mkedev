@@ -20,6 +20,19 @@ export function resolveCaptureLocation(input: {
 }
 
 /**
+ * Whether a capture was taken where Street View opened. Walking further than
+ * about a block means the picture may show a different parcel, so its district
+ * no longer applies. Unknown points count as "same": nothing shows a move.
+ */
+export function isSameSite(start: LatLng | null, capture: [number, number] | undefined, maxMeters = 100): boolean {
+  if (!start || !capture) return true
+  // ponytail: flat-earth distance, fine at city-block scale
+  const dLat = (capture[1] - start.lat) * 111_320
+  const dLng = (capture[0] - start.lng) * 111_320 * Math.cos((start.lat * Math.PI) / 180)
+  return Math.hypot(dLat, dLng) <= maxMeters
+}
+
+/**
  * What a Street View capture is saved with. The zone code is what lets the
  * visualizer load zoning for the picture, so it must travel with the capture.
  */
