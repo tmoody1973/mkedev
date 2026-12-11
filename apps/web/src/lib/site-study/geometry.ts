@@ -16,8 +16,6 @@ export interface Edge {
 
 const FEET_PER_DEG_LAT = 364567
 const MIN_INSET_AREA_SQFT = 100
-/** A corner may slide at most this many times the inset distance (like an SVG miter limit). */
-const MAX_CORNER_SLIDE = 4
 const EPS = 1e-9
 
 export function frameFor(outline: LngLat[]): LocalFrame {
@@ -39,12 +37,14 @@ export function toLngLat(frame: LocalFrame, p: Pt): LngLat {
   return [lng0 + p[0] / feetPerDegLng(lat0), lat0 + p[1] / FEET_PER_DEG_LAT]
 }
 
-/** City outlines arrive closed (last point repeats the first); rings here are open. */
+/** City outlines arrive closed (last point repeats the first); rings here are open. Consecutive duplicate points are dropped. */
 export function ringToFeet(frame: LocalFrame, outline: LngLat[]): Pt[] {
   const last = outline[outline.length - 1]
   const first = outline[0]
   const closed = outline.length > 1 && last[0] === first[0] && last[1] === first[1]
-  return (closed ? outline.slice(0, -1) : outline).map((p) => toFeet(frame, p))
+  const open = closed ? outline.slice(0, -1) : outline
+  const deduped = open.filter((p, i) => i === 0 || p[0] !== open[i - 1][0] || p[1] !== open[i - 1][1])
+  return deduped.map((p) => toFeet(frame, p))
 }
 
 function signedArea(ring: Pt[]): number {
@@ -125,8 +125,6 @@ export function insetRing(ring: Pt[], distancePerEdge: number[]): Pt[] | null {
       v = [pPrev[0] + dir[prev][0] * t, pPrev[1] + dir[prev][1] * t]
     }
     if (!Number.isFinite(v[0]) || !Number.isFinite(v[1])) return null
-    const slide = Math.hypot(v[0] - ring[i][0], v[1] - ring[i][1])
-    if (slide > MAX_CORNER_SLIDE * Math.max(dPrev, dCur) + EPS) return null
     out.push(v)
   }
 

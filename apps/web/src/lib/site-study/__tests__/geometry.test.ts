@@ -41,6 +41,11 @@ describe('ringToFeet', () => {
     expect(ringToFeet(frame, closed)).toHaveLength(4)
     expect(ringToFeet(frame, closed.slice(0, 4))).toHaveLength(4)
   })
+
+  it('drops consecutive duplicate points', () => {
+    const dup: LngLat[] = [[-87.9, 43.0], [-87.899, 43.0], [-87.899, 43.0], [-87.899, 43.001], [-87.9, 43.0]]
+    expect(ringToFeet(frameFor(dup), dup)).toHaveLength(3)
+  })
 })
 
 describe('ringArea / edgesOf', () => {
@@ -93,9 +98,14 @@ describe('insetRing', () => {
     expect(insetRing(RECT, [60, 60, 60, 60])).toBeNull()
   })
 
-  it('returns null for a thin triangle inset by 10', () => {
+  it('keeps a thin triangle at inset 10 and returns null at 14 (inradius ~13.95)', () => {
     const tri: Pt[] = [[0, 0], [30, 0], [15, 200]]
-    expect(insetRing(tri, [10, 10, 10])).toBeNull()
+    const out = insetRing(tri, [10, 10, 10])
+    expect(out).not.toBeNull()
+    const area = ringArea(out as Pt[])
+    expect(area).toBeGreaterThan(200)
+    expect(area).toBeLessThan(280)
+    expect(insetRing(tri, [14, 14, 14])).toBeNull()
   })
 
   it('returns null for bad input', () => {
