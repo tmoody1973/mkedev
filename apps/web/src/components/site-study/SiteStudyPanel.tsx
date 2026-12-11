@@ -5,7 +5,8 @@ import { useDerivedStudy, useSiteStudyStore } from '@/stores/siteStudyStore'
 import { NumbersTable } from './NumbersTable'
 import { OptionsCompare } from './OptionsCompare'
 import { StudyControls } from './StudyControls'
-import { FIELD_CLASS, chipClass, fmtInt, parsePositive } from './format'
+import { DraftInput } from './DraftInput'
+import { chipClass, fmtInt, parsePositive, parseShare } from './format'
 
 const MAX_OPTIONS = 3
 const SECTION_CLASS = 'h-full overflow-y-auto bg-stone-50 p-4 text-stone-900 dark:bg-stone-900 dark:text-stone-100'
@@ -50,20 +51,13 @@ function Homes(): JSX.Element | null {
       <div className="grid grid-cols-2 gap-2 text-sm">
         <label className="space-y-1">
           <span>Usable share</span>
-          <input type="number" min={0.05} max={1} step={0.05} className={FIELD_CLASS}
-            value={assumptions.usableShare}
-            onChange={(e) => {
-              const n = parsePositive(e.target.value)
-              if (n !== undefined && n <= 1) setAssumptions({ usableShare: n })
-            }} />
+          <DraftInput label="Usable share" value={String(assumptions.usableShare)}
+            parse={parseShare} onCommit={(n) => setAssumptions({ usableShare: n })} />
         </label>
         <label className="space-y-1">
           <span>Average home sq ft</span>
-          <input type="number" min={1} className={FIELD_CLASS} value={assumptions.avgHomeSqFt}
-            onChange={(e) => {
-              const n = parsePositive(e.target.value)
-              if (n !== undefined) setAssumptions({ avgHomeSqFt: n })
-            }} />
+          <DraftInput label="Average home sq ft" value={String(assumptions.avgHomeSqFt)}
+            parse={parsePositive} onCommit={(n) => setAssumptions({ avgHomeSqFt: n })} />
         </label>
       </div>
     </div>
@@ -90,6 +84,7 @@ export function SiteStudyPanel(): JSX.Element | null {
           <div className="h-24 bg-stone-300 dark:bg-stone-700" />
           <div className="h-40 bg-stone-300 dark:bg-stone-700" />
         </div>
+        <CloseButton />
       </section>
     )
   }

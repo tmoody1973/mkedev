@@ -244,7 +244,7 @@ describe('limits table', () => {
   it('typing a limit for a key with no row calls overrideLimit', () => {
     seed()
     render(<SiteStudyPanel />)
-    expect(screen.queryByTestId('row-storeys')).toBeNull()
+    expect(within(screen.getByTestId('row-storeys')).queryByText(/limit|condition/i)).toBeNull()
     fireEvent.change(screen.getByLabelText('Storeys limit'), { target: { value: '6' } })
     expect(overrideLimit).toHaveBeenCalledWith('maxStoreys', 6)
   })

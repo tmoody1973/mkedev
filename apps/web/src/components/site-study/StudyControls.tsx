@@ -5,7 +5,8 @@ import { ringArea } from '@/lib/site-study/geometry'
 import { recordMismatch } from '@/lib/site-study/numbers'
 import type { ShapeKind, StartKind, Use } from '@/lib/site-study/pieces'
 import { useDerivedStudy, useSiteStudyStore } from '@/stores/siteStudyStore'
-import { FIELD_CLASS, chipClass, fmtInt, parsePositive } from './format'
+import { DraftInput } from './DraftInput'
+import { FIELD_CLASS, chipClass, fmtInt, parsePositive, parseWholeNumber } from './format'
 
 const SHAPES: ReadonlyArray<{ kind: ShapeKind; label: string }> = [
   { kind: 'full', label: 'Full lot' },
@@ -107,20 +108,12 @@ export function StudyControls(): JSX.Element | null {
           </p>
           <div className="grid grid-cols-2 gap-2">
             <Field label="Existing storeys">
-              <input type="number" min={1} step={1} className={FIELD_CLASS}
-                value={shownExisting.storeys}
-                onChange={(e) => {
-                  const n = Number(e.target.value)
-                  if (Number.isInteger(n) && n >= 1) editExisting({ storeys: n })
-                }} />
+              <DraftInput label="Existing storeys" value={String(shownExisting.storeys)}
+                parse={parseWholeNumber} onCommit={(n) => editExisting({ storeys: n })} />
             </Field>
             <Field label="Existing building area (sq ft)">
-              <input type="number" min={1} className={FIELD_CLASS}
-                value={shownExisting.areaSqFt}
-                onChange={(e) => {
-                  const n = parsePositive(e.target.value)
-                  if (n !== undefined) editExisting({ areaSqFt: n })
-                }} />
+              <DraftInput label="Existing building area (sq ft)" value={String(shownExisting.areaSqFt)}
+                parse={parsePositive} onCommit={(n) => editExisting({ areaSqFt: n })} />
             </Field>
           </div>
           {mismatch && (
@@ -165,26 +158,17 @@ export function StudyControls(): JSX.Element | null {
           </Field>
           {SHAPES_WITH_DEPTH.has(controls.shape) && controls.start !== 'keep' && (
             <Field label="Depth (ft)">
-              <input type="number" min={1} className={FIELD_CLASS} value={controls.depthFt}
-                onChange={(e) => {
-                  const n = parsePositive(e.target.value)
-                  if (n !== undefined) setControls({ depthFt: n })
-                }} />
+              <DraftInput label="Depth (ft)" value={String(controls.depthFt)}
+                parse={parsePositive} onCommit={(n) => setControls({ depthFt: n })} />
             </Field>
           )}
           <Field label="Ground floor height (ft)">
-            <input type="number" min={1} className={FIELD_CLASS} value={controls.groundFloorFt}
-              onChange={(e) => {
-                const n = parsePositive(e.target.value)
-                if (n !== undefined) setControls({ groundFloorFt: n })
-              }} />
+            <DraftInput label="Ground floor height (ft)" value={String(controls.groundFloorFt)}
+              parse={parsePositive} onCommit={(n) => setControls({ groundFloorFt: n })} />
           </Field>
           <Field label="Upper floor height (ft)">
-            <input type="number" min={1} className={FIELD_CLASS} value={controls.upperFloorFt}
-              onChange={(e) => {
-                const n = parsePositive(e.target.value)
-                if (n !== undefined) setControls({ upperFloorFt: n })
-              }} />
+            <DraftInput label="Upper floor height (ft)" value={String(controls.upperFloorFt)}
+              parse={parsePositive} onCommit={(n) => setControls({ upperFloorFt: n })} />
           </Field>
         </div>
 
@@ -196,21 +180,19 @@ export function StudyControls(): JSX.Element | null {
         {controls.stepBack && (
           <div className="grid grid-cols-2 gap-2">
             <Field label="Step back above floor">
-              <input type="number" min={1} className={FIELD_CLASS} value={controls.stepBack.aboveFloor}
-                onChange={(e) => {
-                  const n = parsePositive(e.target.value)
-                  if (n !== undefined && controls.stepBack) {
-                    setControls({ stepBack: { ...controls.stepBack, aboveFloor: Math.round(n) } })
-                  }
+              <DraftInput label="Step back above floor" value={String(controls.stepBack.aboveFloor)}
+                parse={parseWholeNumber}
+                onCommit={(n) => {
+                  // a step-back above the top floor does nothing, so cap it one below the top
+                  const aboveFloor = Math.min(n, Math.max(1, controls.storeys - 1))
+                  if (controls.stepBack) setControls({ stepBack: { ...controls.stepBack, aboveFloor } })
                 }} />
             </Field>
             <Field label="Step back distance (ft)">
-              <input type="number" min={1} className={FIELD_CLASS} value={controls.stepBack.distanceFt}
-                onChange={(e) => {
-                  const n = parsePositive(e.target.value)
-                  if (n !== undefined && controls.stepBack) {
-                    setControls({ stepBack: { ...controls.stepBack, distanceFt: n } })
-                  }
+              <DraftInput label="Step back distance (ft)" value={String(controls.stepBack.distanceFt)}
+                parse={parsePositive}
+                onCommit={(n) => {
+                  if (controls.stepBack) setControls({ stepBack: { ...controls.stepBack, distanceFt: n } })
                 }} />
             </Field>
           </div>

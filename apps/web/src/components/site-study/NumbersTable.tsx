@@ -1,43 +1,11 @@
 'use client'
 
-import { useState, type JSX } from 'react'
-import type { VerdictRow } from '@/lib/site-study/numbers'
+import type { JSX } from 'react'
 import { useDerivedStudy, useSiteStudyStore, type LimitKey } from '@/stores/siteStudyStore'
-import {
-  FIELD_CLASS,
-  LIMIT_FIELDS,
-  ROW_TO_LIMIT_KEY,
-  fmtRowValue,
-  parseLimit,
-  verdictClass,
-} from './format'
+import { DraftInput } from './DraftInput'
+import { LIMIT_FIELDS, fmtRowValue, parseLimit, verdictClass } from './format'
 
-interface LimitInputProps {
-  label: string
-  value: number | null
-  onCommit: (value: number | null) => void
-}
-
-/** Keeps what the user is typing while focused, so "4." and "4.5" both work. */
-function LimitInput({ label, value, onCommit }: LimitInputProps): JSX.Element {
-  const [draft, setDraft] = useState<string | null>(null)
-  return (
-    <input
-      type="text"
-      inputMode="decimal"
-      aria-label={label}
-      className={FIELD_CLASS}
-      value={draft ?? (value === null ? '' : String(value))}
-      placeholder="none"
-      onChange={(e) => {
-        setDraft(e.target.value)
-        const parsed = parseLimit(e.target.value)
-        if (parsed !== undefined) onCommit(parsed)
-      }}
-      onBlur={() => setDraft(null)}
-    />
-  )
-}
+const DASH = '—'
 
 export function NumbersTable(): JSX.Element | null {
   const derived = useDerivedStudy()
@@ -49,15 +17,10 @@ export function NumbersTable(): JSX.Element | null {
 
   if (!derived?.numbers || !limits) return null
 
-  const rows = derived.rows
-  const rowKeys = new Set<VerdictRow['key']>(rows.map((r) => r.key))
-  const rowsWithoutRow = LIMIT_FIELDS.filter((f) => !rowKeys.has(f.rowKey))
-  const labelFor = (rowKey: VerdictRow['key']): string =>
-    LIMIT_FIELDS.find((f) => f.rowKey === rowKey)?.label ?? rowKey
-
   const provenanceOf = (limitKey: LimitKey): string =>
     editedLimitKeys.includes(limitKey) ? 'edited' : (provenance ?? 'unchecked')
 
+  // Always seven rows in the same order, so a limit box never unmounts while it is being typed in.
   return (
     <div data-testid="numbers-table" className="space-y-2">
       <table className="w-full border-2 border-black text-sm dark:border-white">
@@ -70,59 +33,40 @@ export function NumbersTable(): JSX.Element | null {
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => {
-            const limitKey = ROW_TO_LIMIT_KEY[row.key]
+          {LIMIT_FIELDS.map((f) => {
+            const row = derived.rows.find((r) => r.key === f.rowKey)
             return (
               <tr
-                key={row.key}
-                data-testid={`row-${row.key}`}
+                key={f.limitKey}
+                data-testid={`row-${f.rowKey}`}
                 className="border-t border-stone-300 align-top dark:border-stone-600"
               >
                 <td className="p-2 font-medium">
-                  {row.label}
+                  {f.rowLabel}
                   <div className="text-xs font-normal text-stone-600 dark:text-stone-400">
-                    {provenanceOf(limitKey)}
+                    {provenanceOf(f.limitKey)}
                   </div>
                 </td>
                 <td className="p-2 font-mono">
-                  {fmtRowValue(row.key, row.yours)}
-                  {row.unit ? ` ${row.unit}` : ''}
+                  {row ? `${fmtRowValue(row.key, row.yours)}${row.unit ? ` ${row.unit}` : ''}` : DASH}
                 </td>
                 <td className="w-28 p-2">
-                  <LimitInput
-                    label={labelFor(row.key)}
-                    value={row.limit}
-                    onCommit={(v) => overrideLimit(limitKey, v)}
+                  <DraftInput
+                    label={f.label}
+                    value={limits[f.limitKey] === null ? '' : String(limits[f.limitKey])}
+                    parse={parseLimit}
+                    onCommit={(v) => overrideLimit(f.limitKey, v)}
+                    placeholder="none"
                   />
                 </td>
                 <td className="p-2">
-                  <span className={verdictClass(row.verdict)}>{row.verdict}</span>
+                  {row ? <span className={verdictClass(row.verdict)}>{row.verdict}</span> : DASH}
                 </td>
               </tr>
             )
           })}
         </tbody>
       </table>
-
-      {rowsWithoutRow.length > 0 && (
-        <fieldset className="border-2 border-dashed border-stone-400 p-2 dark:border-stone-500">
-          <legend className="px-1 text-xs text-stone-600 dark:text-stone-400">
-            Limits with no row yet. Type one to add it.
-          </legend>
-          <div className="grid grid-cols-2 gap-2">
-            {rowsWithoutRow.map((f) => (
-              <label key={f.limitKey} className="space-y-1 text-xs">
-                <span>{f.label}</span>
-                <LimitInput
-                  label={f.label}
-                  value={limits[f.limitKey]}
-                  onCommit={(v) => overrideLimit(f.limitKey, v)}
-                />
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      )}
 
       {limitsSource && (
         <p className="text-xs text-stone-600 dark:text-stone-400">{limitsSource}</p>

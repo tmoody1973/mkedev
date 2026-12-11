@@ -12,14 +12,14 @@ export const ROW_TO_LIMIT_KEY: Record<VerdictRow['key'], LimitKey> = {
 }
 
 /** Every limit the user may type, in table order, with its accessible label. */
-export const LIMIT_FIELDS: ReadonlyArray<{ rowKey: VerdictRow['key']; limitKey: LimitKey; label: string }> = [
-  { rowKey: 'height', limitKey: 'maxHeightFt', label: 'Height limit (ft)' },
-  { rowKey: 'storeys', limitKey: 'maxStoreys', label: 'Storeys limit' },
-  { rowKey: 'far', limitKey: 'maxFar', label: 'Floor area ratio limit' },
-  { rowKey: 'coverage', limitKey: 'maxCoveragePct', label: 'Lot coverage limit (%)' },
-  { rowKey: 'front', limitKey: 'frontSetbackFt', label: 'Front setback limit (ft)' },
-  { rowKey: 'side', limitKey: 'sideSetbackFt', label: 'Side setback limit (ft)' },
-  { rowKey: 'rear', limitKey: 'rearSetbackFt', label: 'Rear setback limit (ft)' },
+export const LIMIT_FIELDS: ReadonlyArray<{ rowKey: VerdictRow['key']; limitKey: LimitKey; rowLabel: string; label: string }> = [
+  { rowKey: 'height', rowLabel: 'Height', limitKey: 'maxHeightFt', label: 'Height limit (ft)' },
+  { rowKey: 'storeys', rowLabel: 'Storeys', limitKey: 'maxStoreys', label: 'Storeys limit' },
+  { rowKey: 'far', rowLabel: 'Floor area ratio', limitKey: 'maxFar', label: 'Floor area ratio limit' },
+  { rowKey: 'coverage', rowLabel: 'Lot coverage', limitKey: 'maxCoveragePct', label: 'Lot coverage limit (%)' },
+  { rowKey: 'front', rowLabel: 'Front setback', limitKey: 'frontSetbackFt', label: 'Front setback limit (ft)' },
+  { rowKey: 'side', rowLabel: 'Side setback', limitKey: 'sideSetbackFt', label: 'Side setback limit (ft)' },
+  { rowKey: 'rear', rowLabel: 'Rear setback', limitKey: 'rearSetbackFt', label: 'Rear setback limit (ft)' },
 ]
 
 export const FIELD_CLASS =
@@ -84,4 +84,16 @@ export function parseLimit(raw: string): number | null | undefined {
 export function parsePositive(raw: string): number | undefined {
   const n = Number(raw)
   return raw.trim() !== '' && Number.isFinite(n) && n > 0 ? n : undefined
+}
+
+/** An integer of at least 1, else undefined. */
+export function parseWholeNumber(raw: string): number | undefined {
+  const n = parsePositive(raw)
+  return n !== undefined && Number.isInteger(n) ? n : undefined
+}
+
+/** A share above 0 and at most 1, else undefined. */
+export function parseShare(raw: string): number | undefined {
+  const n = parsePositive(raw)
+  return n !== undefined && n <= 1 ? n : undefined
 }
