@@ -46,6 +46,7 @@ import type * as ingestion_vacantLotsSync from "../ingestion/vacantLotsSync.js";
 import type * as ingestion_vacantLotsSyncMutations from "../ingestion/vacantLotsSyncMutations.js";
 import type * as lib_geminiClient from "../lib/geminiClient.js";
 import type * as lib_geminiErrors from "../lib/geminiErrors.js";
+import type * as lib_imageCap from "../lib/imageCap.js";
 import type * as lib_models from "../lib/models.js";
 import type * as lib_opik from "../lib/opik.js";
 import type * as mapbox from "../mapbox.js";
@@ -104,6 +105,7 @@ declare const fullApi: ApiFromModules<{
   "ingestion/vacantLotsSyncMutations": typeof ingestion_vacantLotsSyncMutations;
   "lib/geminiClient": typeof lib_geminiClient;
   "lib/geminiErrors": typeof lib_geminiErrors;
+  "lib/imageCap": typeof lib_imageCap;
   "lib/models": typeof lib_models;
   "lib/opik": typeof lib_opik;
   mapbox: typeof mapbox;
