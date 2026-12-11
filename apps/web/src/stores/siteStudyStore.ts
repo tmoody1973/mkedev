@@ -7,6 +7,7 @@ import {
   buildableRing,
   envelopePiece,
   guessFrontEdges,
+  MAX_STOREYS,
   type Controls,
   type Piece,
 } from '@/lib/site-study/pieces'
@@ -75,7 +76,6 @@ export interface DerivedStudy {
 type DerivedInput = Pick<SiteStudyState, 'record' | 'controls' | 'assumptions' | 'limits'>
 
 const OPTION_IDS: readonly OptionId[] = ['A', 'B', 'C']
-const MAX_STOREYS = 40
 const DEFAULT_GROUND_FLOOR_FT = 15
 const DEFAULT_UPPER_FLOOR_FT = 10
 const DEFAULT_STOREYS = 3

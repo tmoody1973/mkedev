@@ -265,14 +265,17 @@ function stack(floors: Array<Floor | null>, groundFt: number, upperFt: number): 
   return pieces
 }
 
+/** Same ceiling the store puts on the storeys control; also bounds the floor array. */
+export const MAX_STOREYS = 40
+
 export function buildPieces(lot: Pt[], buildable: Pt[], controls: Controls): Piece[] {
   if (buildable.length < 3 || lot.length < 3) return []
   const fronts = validFronts(lot, controls.frontEdges)
   const { stepBack, groundUse } = controls
   const raw = controls.existing
   const existing = controls.start === 'keep' && raw && raw.storeys >= 1 && raw.areaSqFt > 0 ? raw : null
-  const existingStoreys = existing ? Math.floor(existing.storeys) : 0
-  const total = Math.max(Math.floor(controls.storeys), existingStoreys)
+  const existingStoreys = existing ? Math.min(MAX_STOREYS, Math.floor(existing.storeys)) : 0
+  const total = Math.min(MAX_STOREYS, Math.max(Math.floor(controls.storeys), existingStoreys))
   if (!(total >= 1)) return []
 
   const stepped = (k: number): boolean => stepBack !== null && k > stepBack.aboveFloor && k > existingStoreys
@@ -280,7 +283,7 @@ export function buildPieces(lot: Pt[], buildable: Pt[], controls: Controls): Pie
 
   let plain: (k: number) => Rings | null
   if (existing) {
-    const footprint = Math.min(existing.areaSqFt / existing.storeys, ringArea(lot))
+    const footprint = Math.min(existing.areaSqFt / existing.storeys, ringArea(buildable))
     const kept: Rings = [scaleToArea(buildable, footprint)]
     plain = () => kept
   } else {
