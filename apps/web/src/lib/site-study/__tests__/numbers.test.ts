@@ -126,8 +126,21 @@ describe('studyNumbers', () => {
     for (const area of [0, NaN, Infinity]) {
       const n = numbers(build({}), LOT, area)
       expect(n.far).toBe(0)
-      expect(n.coveragePct).toBe(0)
+      // Coverage is measured against the drawn outline, so a bad record figure no longer zeroes it.
+      expect(n.coveragePct).toBeCloseTo(100)
     }
+  })
+
+  it('measures coverage against the lot outline, so a full-lot build is exactly 100% whatever the record says', () => {
+    const n = numbers(build({}), LOT, 19900) // outline is 20,000 sq ft, the record says 19,900
+    expect(n.coveragePct).toBe(100)
+    expect(n.far).toBeCloseTo(100000 / 19900, 10) // FAR keeps the record figure: the legal lot size
+  })
+
+  it('returns 0 coverage for a degenerate outline instead of Infinity or NaN', () => {
+    const flat: Pt[] = [[0, 0], [100, 0], [200, 0]]
+    const piece: Piece = { rings: [[[0, 0], [10, 0], [10, 10], [0, 10]]], base: 0, top: 10, floors: 1, use: 'homes', origin: 'new' }
+    expect(studyNumbers([piece], flat, 20000, FRONT, A).coveragePct).toBe(0)
   })
 
   it('stays finite on a triangular lot', () => {

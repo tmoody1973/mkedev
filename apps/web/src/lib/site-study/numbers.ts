@@ -79,6 +79,9 @@ export function studyNumbers(
 ): StudyNumbers {
   const floorArea = (p: Piece): number => footprintSqFt(p) * p.floors
   const lotOk = Number.isFinite(lotAreaSqFt) && lotAreaSqFt > 0
+  // Coverage compares the drawn footprint with the drawn lot, like with like. FAR keeps the record figure (the legal lot size).
+  const outlineArea = ringArea(lot)
+  const outlineOk = Number.isFinite(outlineArea) && outlineArea > 0
   const total = sum(pieces.map(floorArea))
   const groundFootprint = sum(pieces.filter((p) => p.base === 0).map(footprintSqFt))
   const homesArea = sum(pieces.filter((p) => p.use === 'homes').map(floorArea))
@@ -94,7 +97,7 @@ export function studyNumbers(
     existingFloorAreaSqFt: sum(pieces.filter((p) => p.origin === 'existing').map(floorArea)),
     addedFloorAreaSqFt: sum(pieces.filter((p) => p.origin === 'new').map(floorArea)),
     far: lotOk ? total / lotAreaSqFt : 0,
-    coveragePct: lotOk ? (groundFootprint / lotAreaSqFt) * 100 : 0,
+    coveragePct: outlineOk ? (groundFootprint / outlineArea) * 100 : 0,
     setbacksFt: { front, side, rear },
     estimatedHomes: a.avgHomeSqFt > 0 ? Math.floor((homesArea * a.usableShare) / a.avgHomeSqFt) : 0,
   }
